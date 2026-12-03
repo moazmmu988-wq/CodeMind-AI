@@ -306,7 +306,7 @@ async function workspacePage(id) {
   const aiBtn = h("button", { class: "send", "aria-label": "إرسال", text: "↑" });
   const aiStatus = h("div", { class: "small muted", role: "status" });
   const feed = h("div", { class: "feed", role: "log", "aria-label": "المحادثة" });
-  const PH = { pending: "مستني", building: "بيبني", verifying: "بيتحقق (تشغيل فعلي)", done: "اشتغلت ✓", failed: "فشلت ✗", skipped: "اتخطت" };
+  const PH = { pending: "مستني", building: "بيبني", verifying: "بيتحقق (تشغيل فعلي)", done: "اشتغلت ✓", unchecked: "اتبنت من غير تحقق سلوك ⚠", failed: "فشلت ✗", skipped: "اتخطت" };
   const timers = new Map(); const nodes = new Map(); let lastDay = "";
   const dayOf = (iso) => new Date(iso).toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" });
   const timeOf = (iso) => new Date(iso).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });

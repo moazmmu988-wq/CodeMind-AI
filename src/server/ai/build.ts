@@ -24,6 +24,13 @@ export const DEFAULT_BUILD_THINKING: BuildThinking = { plan: "high", build: "hig
 void THINKING_LEVELS;
 const MAX_FILES_PER_STEP = 12;
 const BIG_PROJECT_FILES = 40;
+const isTestPath = (p: string) => /\.(test|spec)\.[cm]?js$/.test(p) || p.startsWith("checks/");
+const BROWSER_CODE = /\b(document|window|localStorage)\b/;
+/** A test file counts as evidence only if it imports project code (a test that asserts nothing about the code proves nothing). */
+export function importsProjectCode(files: RunFile[]): boolean {
+  return files.some((f) => isTestPath(f.path) && /require\(\s*['"]\.{1,2}\/|from\s+['"]\.{1,2}\//.test(f.data.toString("utf8")));
+}
+const requireTests = () => process.env.AI_REQUIRE_TESTS !== "false";
 const PICK_SYSTEM = "You are the Team Leader. From the repo map choose the files the Code Engineer must read to do this step (files to change plus the files whose exports they use). At most 15. Output ONLY {\"files\":[\"path\", ...]} using exact paths from the map.";
 /** One line per file: path, size and its top-level names, so a big repo fits in one small prompt. */
 export function repoMap(files: RunFile[]): string {
@@ -39,7 +46,21 @@ export function repoMap(files: RunFile[]): string {
 /** Honest signal about the project's own tests (not the independent checks): how many cases exist. */
 export function ownTestCases(files: RunFile[]): number {
   let n = 0;
-  for (const f of files) if (/\.(test|spec)\.[cm]?js$/.test(f.path) && !f.path.startsWith("checks/")) n += (f.data.toString("utf8").match(/\b(?:test|it)\s*\(/g) ?? []).length;
+  for (const f of files) {
+    if (!/\.(test|spec)\.[cm]?js$/.test(f.path) || f.path.startsWith("checks/")) continue;
+    const src = f.data.toString("utf8");
+    // the model may alias the runner (`const t = require('node:test')`), so count calls to whatever name it bound
+    const names = new Set<string>(["test", "it"]);
+    for (const m of src.matchAll(/(?:const|let|var)\s+(?:\{([^}]*)\}|([A-Za-z_$][\w$]*))\s*=\s*require\(\s*['"]node:test['"]\s*\)/g)) {
+      for (const part of (m[1] ?? "").split(",")) { const [orig, alias] = part.split(":").map((x) => x.trim()); if (orig === "test" || orig === "it") names.add(alias || orig); }
+      if (m[2]) names.add(m[2]);
+    }
+    for (const m of src.matchAll(/import\s+(?:\{([^}]*)\}|([A-Za-z_$][\w$]*))\s+from\s+['"]node:test['"]/g)) {
+      for (const part of (m[1] ?? "").split(",")) { const [orig, alias] = part.split(/\s+as\s+/).map((x) => x.trim()); if (orig === "test" || orig === "it") names.add(alias || orig); }
+      if (m[2]) names.add(m[2]);
+    }
+    for (const nm of names) n += (src.match(new RegExp(`\\b${nm.replace(/\$/g, "\\$")}\\s*\\(`, "g")) ?? []).length;
+  }
   return n;
 }
 
@@ -126,7 +147,7 @@ export function createBuilder(d: BuilderDeps) {
       cap = callCapFor(phases.length) + 3;
       if (phases.length === 0) throw new AiError("bad_plan", "الـ Team Leader معرفش يطلّع خطة مراحل صالحة (الموديل الخفيف رجّع رد مش JSON 3 مرات). جرب وصف أوضح أو قسّم الطلب بنفسك");
       // ---- 1b. Independent behaviour checks per phase, written from the USER'S request (not from the builder's code)
-      const noCheck: string[] = [];
+      const noCheck: string[] = []; const unchecked: string[] = [];
       for (const [i, p] of phases.entries()) {
         const nn = String(i + 1).padStart(2, "0");
         try {
@@ -152,6 +173,7 @@ export function createBuilder(d: BuilderDeps) {
           status === "building" && extra === "start" ? [status, d.clock().toISOString(), t.id, i] : [status, t.id, i]);
         await setPhase("building", "start");
         if (p.checkFile) await putFile(d.db, d.store, t.projectId, p.checkFile.path, Buffer.from(p.checkFile.content, "utf8"), d.clock());
+        const ownBefore = ownTestCases(await loadFiles(t.projectId));
         const history: any[] = [];
         let lastFailures = "";
         let passed = false;
@@ -172,7 +194,7 @@ export function createBuilder(d: BuilderDeps) {
           const ctx = selectContext(pool, p.title + " " + p.goal + " " + lastFailures);
           const prompt = `FULL PROJECT REQUEST:\n${t.request.slice(0, 12_000)}\n\nPLAN:\n${phases.map((x, k) => `${k + 1}. ${x.title}${k < i ? " [DONE and verified]" : k === i ? " [CURRENT]" : ""}`).join("\n")}\n\n` +
             `CURRENT PHASE ${i + 1}/${phases.length}: ${p.title}\nGOAL: ${p.goal}\n${p.iface ? `INTERFACE (binding contract, implement exactly these names): ${p.iface}\n` : ""}Files under checks/ are independent verification written from the user's request. You cannot change them; make the code satisfy them.\nATTEMPT ${attempt} of ${MAX_ATTEMPTS}\n` +
-            `\nCHECKS THAT WILL RUN FOR THIS PHASE (literal and fixed; do not reinterpret, weaken or change them, make the code satisfy them as written): ${JSON.stringify([...accumulated, ...p.verify])}\nNever special-case the exact input values used in tests (no if (a===2) return 5 shortcuts); implement the general logic.\n` +
+            `\nCHECKS THAT WILL RUN FOR THIS PHASE (literal and fixed; do not reinterpret, weaken or change them, make the code satisfy them as written): ${JSON.stringify([...accumulated, ...p.verify])}\nEvery phase that adds logic MUST also add node:test tests (a *.test.js file, at least 3 cases) that import your module and call its functions; a phase without tests is incomplete and will be sent back. Never special-case the exact input values used in tests (no if (a===2) return 5 shortcuts); implement the general logic.\n` +
             (lastFailures ? `\nTHE LAST VERIFICATION OF THIS PHASE FAILED. Real results:\n${lastFailures}\nFix exactly what failed; do not rewrite unrelated files.\n` : "") +
             `\nALL FILE PATHS:\n${files.length ? pathList(files) : "(none yet)"}\n\nRELEVANT FILES:\n${ctx.text || "(none)"}`;
           const text = await call("Code Engineer", `${tag}: ${attempt === 1 ? "بيبني" : `بيصلّح (محاولة ${attempt})`} ${p.title}`, BUILD_SYSTEM, prompt, 40_000, attempt === 1 ? think.build : think.fix);
@@ -196,12 +218,18 @@ export function createBuilder(d: BuilderDeps) {
           let checks: CheckResult[];
           try {
             const specs = [...accumulated, ...p.verify];
+            { const ownFiles = (await loadFiles(t.projectId)).filter((f) => isTestPath(f.path) && !f.path.startsWith("checks/")).map((f) => f.path); if (ownFiles.length) specs.push({ type: "tests", files: ownFiles.slice(0, 10) }); }
             const uniq = Array.from(new Map(specs.map((s) => [JSON.stringify(s), s])).values()).slice(0, 8);
             checks = wrote.length === 0
               ? [{ name: "output", ok: false, detail: "الموديل مكتبش أي ملف صالح (مفيش ### FILE blocks أو كلها اترفضت). بداية رده: " + JSON.stringify(text.slice(0, 300)) }]
               : changed === 0
                 ? [{ name: "no-op", ok: false, detail: "المحاولة دي ماغيّرتش أي حاجة فعلية في الملفات (نفس المحتوى بالظبط). لازم تعدّل الكود عشان يتحقق اللي فشل" }]
                 : await verifyFn(await loadFiles(t.projectId), uniq);
+            if (changed > 0 && requireTests()) {
+              const nowFiles = await loadFiles(t.projectId);
+              const logic = wrote.filter((w) => /\.[cm]?js$/.test(w) && !isTestPath(w)).filter((w) => { const f = nowFiles.find((x) => x.path === w); return f && !BROWSER_CODE.test(f.data.toString("utf8")); });
+              if (logic.length && ownTestCases(nowFiles) <= ownBefore) checks.push({ name: "no-tests", ok: false, detail: `المرحلة دي كتبت منطق (${logic.join(", ")}) من غير ما تضيف اختبارات node:test (*.test.js، 3 حالات على الأقل بتستدعي الدوال). المرحلة من غير اختبارات ناقصة. أضف الاختبارات` });
+            }
             if (changed > 0) { const cheats = detectSpecialCasing(await loadFiles(t.projectId)); for (const c of cheats) checks.push({ name: "anti-cheat", ok: false, detail: c }); }
           } catch (e) { checks = [{ name: "verifier", ok: false, detail: "المُشغّل نفسه فشل: " + (e as Error).message }]; }
           passed = checks.every((c) => c.ok);
@@ -210,9 +238,14 @@ export function createBuilder(d: BuilderDeps) {
           await d.db.run("UPDATE build_phases SET history=? WHERE task_id=? AND idx=?", [JSON.stringify(history), t.id, i]);
           lastFailures = checks.filter((c) => !c.ok).map((c) => `- ${c.name}: ${c.detail}`).join("\n");
         }
-        await d.db.run("UPDATE build_phases SET status=?, completed_at=? WHERE task_id=? AND idx=?", [passed ? "done" : "failed", d.clock().toISOString(), t.id, i]);
+        // verified = a test that imports the code ran and passed in the last attempt; output strings alone are not evidence
+        const fin = passed ? await loadFiles(t.projectId) : [];
+        const lastChecks: CheckResult[] = history.length ? history[history.length - 1].checks : [];
+        const behaviour = passed && lastChecks.some((c) => c.ok && c.name.startsWith("tests")) && importsProjectCode(fin);
+        if (passed && !behaviour) unchecked.push(p.title);
+        await d.db.run("UPDATE build_phases SET status=?, completed_at=? WHERE task_id=? AND idx=?", [!passed ? "failed" : behaviour ? "done" : "unchecked", d.clock().toISOString(), t.id, i]);
         const broke = history.filter((h) => h.checks.some((c: CheckResult) => !c.ok));
-        report.push(`## ${tag}: ${p.title} — ${passed ? "اشتغلت وتحققت" : "فشلت"}`, `محاولات: ${history.length}`,
+        report.push(`## ${tag}: ${p.title} — ${!passed ? "فشلت" : unchecked.includes(p.title) ? "اتبنت وعدّت الفحوص، من غير تحقق سلوك (مفيش اختبار بيستدعي الكود)" : "اشتغلت وتحققت"}`, `محاولات: ${history.length}`,
           ...broke.map((h) => `اللي باظ في المحاولة ${h.attempt}: ${h.checks.filter((c: CheckResult) => !c.ok).map((c: CheckResult) => c.name).join("، ")}`), "");
         if (passed) { for (const s of p.verify) accumulated.push(s); await setResult("running"); }
         else {
@@ -222,13 +255,14 @@ export function createBuilder(d: BuilderDeps) {
           break;
         }
       }
+      if (unchecked.length) report.push("", `غير متحقق منه (الدليل الوحيد نص خرج أو فحص http، مش اختبار بيستدعي الكود): ${unchecked.join("، ")}`);
       if (coarse) report.push("", `تنبيه: الطلب طويل والموديل رجّع ${phases.length} مراحل بس رغم طلب تقسيم أدق (الحد الأدنى ${minPhases(t.request.length)}).`);
       if (noCheck.length) report.push("", `تنبيه: مراحل من غير فحص سلوك مستقل (الموديل ما كتبش واحد): ${noCheck.join("، ")}`);
       { const fin = await loadFiles(t.projectId); const own = ownTestCases(fin); const indep = fin.filter((f) => f.path.startsWith("checks/")).length;
         report.push("", `التحقق: ${indep} ملف فحص مستقل مكتوب من طلبك، و${own} حالة اختبار كتبها الموديل مع الكود.${own < Math.max(3, phases.length) ? " اختبارات المشروع نفسها قليلة، فنجاح التحقق مش ضمان إن المنطق سليم." : ""}`); }
       if (allOk && !accumulated.some((x) => x.type === "http" || x.type === "run" || x.type === "tests"))
         report.push("", "تنبيه: الخطة ماحطتش أي فحص تشغيل (run/tests/http)، فالتكامل اتفحص syntax وروابط بس، مش تشغيل كامل.");
-      report.push("", allOk ? "كل المراحل اتبنت واتحققت بتشغيل فعلي (syntax + روابط HTML + الفحوص اللي في الخطة)." : "البناء ما اكتملش.");
+      report.push("", allOk ? (unchecked.length ? `كل المراحل اتبنت وعدّت الفحوص، بس ${unchecked.length} مرحلة من غير تحقق سلوك فعلي.` : "كل المراحل اتبنت واتحققت بتشغيل فعلي (syntax + روابط HTML + اختبارات بتستدعي الكود).") : "البناء ما اكتملش.");
       await setResult(allOk ? "done" : "failed");
     } catch (e) {
       await d.db.run("UPDATE build_phases SET status='failed' WHERE task_id=? AND status IN ('building','verifying')", [t.id]);

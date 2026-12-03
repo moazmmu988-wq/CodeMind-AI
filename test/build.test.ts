@@ -6,6 +6,7 @@ import { ProviderError, type GenerateRequest, type GenerateResult, type Provider
 import { memoryKeyStore } from "../src/server/ai/secrets.ts";
 import { signup, startApp } from "./helpers.ts";
 
+process.env.AI_REQUIRE_TESTS = "false"; // the older scripted builds predate the tests-required rule; the new describe turns it on
 const F = (path: string, s: string) => ({ path, data: Buffer.from(s) });
 
 describe("real verification runner", () => {
@@ -122,7 +123,7 @@ describe("autonomous phased build", () => {
       const t = (await c.call("GET", "/api/ai/tasks/" + r.json.id)).json;
       assert.equal(t.task.status, "done", t.task.result);
       assert.deepEqual(seen, ["1.1", "1.2", "2.1"]);
-      assert.deepEqual(t.phases.map((p: any) => [p.status, p.attempts]), [["done", 2], ["done", 1]]);
+      assert.deepEqual(t.phases.map((p: any) => [p.status, p.attempts]), [["unchecked", 2], ["unchecked", 1]]);
       const first = t.phases[0].attemptsLog[0];
       assert.equal(first.checks.find((x: any) => x.name.startsWith("syntax")).ok, false); // what broke is recorded
       assert.equal(t.phases[0].attemptsLog[1].checks.every((x: any) => x.ok), true);
@@ -316,6 +317,43 @@ describe("plan repair", () => {
       const r = await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: "ابني" }); await app.ai.tasks.idle();
       const t = (await c.call("GET", "/api/ai/tasks/" + r.json.id)).json;
       assert.equal(t.phases.length, 2); assert.equal(n, 3);
+    } finally { await app.close(); }
+  });
+});
+
+describe("tests required + behaviour evidence", () => {
+  const plan = JSON.stringify({ phases: [{ title: "lib", goal: "x", interface: "calc.js add", verify: [{ type: "run", file: "calc.js", expect: "calc" }] }, { title: "more", goal: "y", verify: [] }] });
+  test("a logic phase without tests is sent back once; with tests it passes and counts as verified; output-string-only is 'unchecked'", async () => {
+    process.env.AI_REQUIRE_TESTS = "true";
+    try {
+      const prov = new Scripted((req) => {
+        if (req.system!.includes("Team Leader")) return plan;
+        const attempt = /ATTEMPT (\d)/.exec(req.prompt)![1];
+        if (/CURRENT PHASE 1/.test(req.prompt)) {
+          if (attempt === "1") { assert.match(req.prompt, /MUST also add node:test tests/); return block("calc.js", "exports.add = (a, b) => a + b; console.log('calc');"); }
+          assert.match(req.prompt, /no-tests/);
+          return block("calc.js", "exports.add = (a, b) => a + b; console.log('calc');") + block("calc.test.js", "const t = require('node:test'); const a = require('node:assert'); const { add } = require('./calc.js'); t('a', () => a.equal(add(1, 2), 3)); t('b', () => a.equal(add(0, 0), 0)); t('c', () => a.equal(add(-1, 1), 0));");
+        }
+        // phase 2: a browser script only (exempt from tests), evidence is not a code-calling test but earlier tests still run
+        return block("app.js", "document.title = 'x';");
+      });
+      const { app, c, pid } = await buildSetup(prov);
+      try {
+        const r = await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: "ابني" }); await app.ai.tasks.idle();
+        const tk = (await c.call("GET", "/api/ai/tasks/" + r.json.id)).json;
+        assert.deepEqual(tk.phases.map((p: any) => [p.status, p.attempts]), [["done", 2], ["done", 1]]);
+        assert.ok(tk.phases[0].attemptsLog[0].checks.some((k: any) => k.name === "no-tests" && !k.ok));
+      } finally { await app.close(); }
+    } finally { process.env.AI_REQUIRE_TESTS = "false"; }
+  });
+  test("a phase whose only evidence is printed text is reported as unchecked, not verified", async () => {
+    const prov = new Scripted((req) => req.system!.includes("Team Leader") ? plan : block("calc.js", "exports.add = (a, b) => a + b; console.log('calc');"));
+    const { app, c, pid } = await buildSetup(prov);
+    try {
+      const r = await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: "ابني" }); await app.ai.tasks.idle();
+      const tk = (await c.call("GET", "/api/ai/tasks/" + r.json.id)).json;
+      assert.equal(tk.phases[0].status, "unchecked");
+      assert.match(tk.task.result, /غير متحقق منه/); assert.ok(!/اشتغلت وتحققت/.test(tk.task.result.split("## مرحلة 1")[1].split("##")[0]));
     } finally { await app.close(); }
   });
 });

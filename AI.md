@@ -16,10 +16,14 @@ Up to 4 keys in `data/secrets.json` (mode 600, gitignored). The UI shows the las
 2. Per phase, up to 3 attempts: Code Engineer writes files, then a real verification runs. On failure the real failure text goes back to the fixer.
 3. Earlier phases' checks are re-run each time (regression). A failed phase stops the build; later phases are marked skipped. Phases: at most 4/8/12 by request size (last = integration). Call cap = 3 + 3 x phases (max 70).
 4. Progress per phase is stored in `build_phases` and shown on the teams screen.
+5. The builder must write its own tests: every phase that adds logic (JS that is not browser code) must also add a `*.test.js` file with at least 3 `node:test` cases that import the module. If the phase's own test-case count did not grow, a `no-tests` check fails the attempt and the phase is sent back once through the normal attempts. Case counting follows an aliased runner (`const t = require('node:test')`).
+6. A phase is stored as `done` only when the last attempt ran a `node:test` file that imports project code and it passed. If the only evidence is a printed string or an `http` response, the phase is stored as `unchecked` and the report has a `غير متحقق منه` line naming it. The teams screen shows `unchecked` as its own state.
+7. Plan JSON is repaired up to 3 times, each retry gets the parse error.
+8. Checks: a separate Test Engineer call writes `checks/NN.check.js` from the user's own request; the builder cannot edit those files (writes to `checks/` are rejected). A check file must `require` project code and may not read the project with `fs` (`readFileSync`/`existsSync`/`cwd` are rejected). The `tests` spec only accepts real test files.
 
 ## Real verification (runner)
 The project is copied to a temp dir and run with `node --permission` limited to that dir, stripped env (no secrets), no child processes. Checks: JS syntax, local links in HTML, `run`, `tests` (node:test), `http` (start entry, GET a path).
 Not verifiable: npm install, bundlers, other languages, browser behavior. Node's permission model does NOT block network access.
 
 ## Context for large projects
-Local scoring picks relevant files within a 24000-char budget plus the path list. Model-based file selection and chunked review are not implemented yet.
+Local scoring picks relevant files within a 24000-char budget plus the path list. For projects over 40 files the Team Leader also gets a repo map (path, size, top-level names) and picks the files the step needs. Model-based file selection has only been exercised with a scripted provider, not with the real model yet. Chunked review is not implemented.

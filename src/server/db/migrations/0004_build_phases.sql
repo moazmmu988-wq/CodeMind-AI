@@ -7,7 +7,7 @@ CREATE TABLE build_phases (
   title TEXT NOT NULL,
   goal TEXT NOT NULL,
   verify TEXT NOT NULL,            -- JSON array of whitelisted check specs
-  status TEXT NOT NULL,            -- pending | building | verifying | done | failed | skipped
+  status TEXT NOT NULL,            -- pending | building | verifying | done | unchecked | failed | skipped
   attempts INTEGER NOT NULL DEFAULT 0,
   history TEXT NOT NULL DEFAULT '[]', -- JSON: per attempt, files written and each real check result
   started_at TEXT,
