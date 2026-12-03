@@ -6,8 +6,9 @@ import { deflateRawSync } from "node:zlib";
 import { signup, startApp, type Client, type TestApp } from "./helpers.ts";
 import { makeZip } from "./zipbuilder.ts";
 import { readZip } from "../src/server/services/zip.ts";
-import { checkPath } from "../src/server/services/paths.ts";
+import { checkPath, LIMITS } from "../src/server/services/paths.ts";
 
+Object.assign(LIMITS, { maxProjectBytes: 5 * 1024 * 1024, maxFiles: 300, maxZipBytes: 5 * 1024 * 1024, maxZipEntries: 1000 }); // small caps so the enforcement tests stay fast
 describe("project files, zip, preview", () => {
   let app: TestApp; let c: Client; let pid: string;
   before(async () => {

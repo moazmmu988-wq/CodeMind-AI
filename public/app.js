@@ -92,7 +92,7 @@ async function logout() {
 
 let wideNext = false;
 function shell(active, ...content) {
-  const links = [["/", "لوحة التحكم", "dash"], ["/projects", "المشاريع", "projects"], ["/teams", "الفرق", "teams"]];
+  const links = [["/", "لوحة التحكم", "dash"], ["/projects", "المشاريع", "projects"], ["/teams", "الفرق", "teams"], ["/settings", "الإعدادات", "settings"]];
   const nav = () => links.map(([href, label, key]) =>
     h("a", { href, "data-link": true, class: active === key ? "active" : "", text: label, ...(active === key ? { "aria-current": "page" } : {}) }));
   const who = h("div", { class: "small muted", text: me.user.displayName || me.user.email });
@@ -299,6 +299,46 @@ async function workspacePage(id) {
   });
   const reloadBtn = h("button", { class: "ghost", text: "تحديث المعاينة", onclick: refreshPreview });
 
+  // ---- AI team panel (Phase 3) ----
+  const aiKind = h("select", { "aria-label": "نوع المهمة" },
+    ...[["build", "ابني المشروع على مراحل (تشغيل وتحقق فعلي بعد كل مرحلة)"], ["review", "مراجعة (تحليل + أخطاء + أمان) بطلب واحد"], ["tests", "اكتب اختبارات"], ["fix", "اقتراح تعديلات"], ["full", "كامل: مراجعة ثم تعديلات واختبارات"]].map(([v, t]) => h("option", { value: v, text: t })));
+  const aiText = h("textarea", { rows: "3", maxlength: "30000", placeholder: "الصق وصف المشروع كامل هنا (للبناء) أو اكتب طلب قصير (للمراجعة والاختبارات)", "aria-label": "طلبك للفريق" });
+  const aiBtn = h("button", { text: "شغّل الفريق" });
+  const aiStatus = h("div", { class: "small muted", role: "status" });
+  const aiOut = h("pre", { class: "aiout", dir: "auto" });
+  const aiPhases = h("div", { class: "phases" });
+  const PH = { pending: "مستني", building: "بيبني", verifying: "بيتحقق (تشغيل فعلي)", done: "اشتغلت ✓", failed: "فشلت ✗", skipped: "اتخطت" };
+  let aiTimer = null;
+  async function pollTask(taskId) {
+    clearTimeout(aiTimer);
+    try {
+      const t = await api("GET", "/api/ai/tasks/" + taskId);
+      const lbl = { running: "شغال...", done: "خلص", failed: "فشل" }[t.task.status] || t.task.status;
+      aiStatus.textContent = lbl + " · " + t.agents.map((a) => a.agent + ":" + a.status + (a.model ? " (" + a.model + (a.usage?.cached ? "، من الكاش" : "") + ")" : "")).join(" · ");
+      aiPhases.replaceChildren(...t.phases.map((p) => h("div", { class: "phase ph-" + p.status },
+        h("strong", { text: `${p.idx + 1}. ${p.title}` }), " ", h("span", { class: "badge", text: PH[p.status] || p.status }), p.attempts ? h("span", { class: "small muted", text: ` · محاولات: ${p.attempts}` }) : null,
+        p.attemptsLog.length ? h("details", {}, h("summary", { class: "small", text: "نتايج الفحوص الفعلية" }),
+          ...p.attemptsLog.map((a) => h("div", { class: "small", dir: "auto" }, h("div", { text: `محاولة ${a.attempt}: كتب ${a.wrote.length} ملف` + (a.skipped.length ? `، رفض ${a.skipped.length}` : "") }),
+            ...a.checks.map((c) => h("div", { class: c.ok ? "" : "errtext", text: (c.ok ? "✓ " : "✗ ") + c.name + (c.ok ? "" : " — " + c.detail) }))))) : null)));
+      if (t.task.result) aiOut.textContent = t.task.result;
+      if (t.task.status === "running") aiTimer = setTimeout(() => pollTask(taskId), 1500);
+      else { aiBtn.disabled = false; if (t.task.status === "failed") aiStatus.classList.add("errtext"); }
+    } catch (err) { aiStatus.textContent = err.message; aiBtn.disabled = false; }
+  }
+  aiBtn.addEventListener("click", async () => {
+    aiBtn.disabled = true; aiOut.textContent = ""; aiStatus.classList.remove("errtext"); aiStatus.textContent = "بيبدأ...";
+    try {
+      const r = await api("POST", `/api/projects/${id}/ai`, { kind: aiKind.value, request: aiText.value });
+      pollTask(r.id);
+    } catch (err) {
+      aiStatus.textContent = err.message; aiBtn.disabled = false;
+      if (err.code === "no_ai_keys") aiStatus.append(" ", h("a", { href: "/settings", "data-link": true, text: "افتح الإعدادات" }));
+    }
+  });
+  const aiCard = h("section", { class: "card aipanel" }, h("h2", { text: "فريق الذكاء الاصطناعي" }),
+    h("div", { class: "row" }, aiKind),
+    aiText, h("div", { class: "row" }, aiBtn, aiStatus), aiPhases, aiOut);
+
   const root = h("div", { class: "ws", "data-tab": "code" },
     h("div", { class: "row wsbar" }, h("div", {}, h("a", { href: "/projects", "data-link": true, class: "small", text: "← المشاريع" }), h("h1", { text: project.name })),
       h("div", { class: "row" }, newBtn, zipBtn, zipInput)),
@@ -306,13 +346,57 @@ async function workspacePage(id) {
     h("div", { class: "wsgrid" },
       h("section", { class: "card pane p-files" }, h("h2", { text: "الملفات" }), tree),
       h("section", { class: "card pane p-code" }, h("div", { class: "row" }, pathLabel, h("div", { class: "row" }, saveBtn, delBtn)), editor),
-      h("section", { class: "card pane p-preview" }, h("div", { class: "row" }, h("h2", { text: "المعاينة" }), reloadBtn), pvMsg, frame)));
+      h("section", { class: "card pane p-preview" }, h("div", { class: "row" }, h("h2", { text: "المعاينة" }), reloadBtn), pvMsg, frame)),
+    aiCard);
   setTab("code");
   queueMicrotask(async () => {
     try { await loadFiles(); if (state.files.some((f) => f.path === "index.html")) await openFile("index.html"); await refreshPreview(); }
     catch (err) { showMsg(msg, err.message); }
   });
   return shell("projects", root);
+}
+
+
+// ---------- settings: Gemini keys (Phase 3) ----------
+async function settingsPage() {
+  const msg = msgBox();
+  const list = h("div", { class: "keys" });
+  const input = h("input", { type: "password", dir: "ltr", autocomplete: "off", placeholder: "الصق مفتاح Gemini هنا", "aria-label": "مفتاح Gemini" });
+  const addBtn = h("button", { text: "حفظ المفتاح" });
+  const probeBtn = h("button", { class: "ghost", text: "اختبار كل المفاتيح (نداء حقيقي رخيص لكل مفتاح)" });
+  const info = h("div", { class: "small muted" });
+  const STATE = { ok: "سليم", cooldown: "في فترة انتظار (429)", invalid: "مرفوض من Gemini" };
+  let probeRes = {};
+  function draw(s) {
+    info.textContent = `الموديلات: خفيف ${s.models.lite} · عادي ${s.models.standard} · قوي ${s.models.pro} · حد أقصى ${s.maxKeys} مفاتيح و${s.parallelCap} Agents في نفس الوقت`;
+    addBtn.disabled = input.disabled = probeBtn.disabled = !s.isOwner;
+    if (!s.isOwner) showMsg(msg, "المفاتيح بيديرها صاحب الحساب الأول بس.", "ok");
+    list.replaceChildren(...(s.keys.length ? s.keys.map((k) => h("div", { class: "keyrow card" },
+      h("div", {}, h("strong", { dir: "ltr", text: "••••" + k.last4 }), " ", h("span", { class: "badge", text: STATE[k.state] || k.state }),
+        k.cooling.length ? h("div", { class: "small muted", text: "انتظار: " + k.cooling.map((c) => c.seconds + " ث").join("، ") }) : null,
+        k.reason ? h("div", { class: "small errtext", text: k.reason }) : null,
+        probeRes[k.id] ? h("div", { class: "small " + (probeRes[k.id].ok ? "" : "errtext"), text: "آخر اختبار: " + probeRes[k.id].message }) : null),
+      h("button", { class: "danger", text: "حذف", disabled: !s.isOwner, onclick: async () => {
+        if (!confirm("حذف المفتاح ده؟")) return;
+        try { draw(await api("DELETE", "/api/settings/ai/keys/" + k.id)); } catch (e) { showMsg(msg, e.message); } } }))) :
+      [h("div", { class: "empty", text: "مفيش مفاتيح لسه. الفريق مش هيشتغل من غير مفتاح." })]));
+  }
+  addBtn.addEventListener("click", async () => {
+    addBtn.disabled = true;
+    try { const s = await api("POST", "/api/settings/ai/keys", { key: input.value }); input.value = ""; msg.className = ""; draw(s); }
+    catch (e) { showMsg(msg, e.message); addBtn.disabled = false; }
+  });
+  probeBtn.addEventListener("click", async () => {
+    probeBtn.disabled = true; showMsg(msg, "بيجرب المفاتيح واحد واحد...", "ok");
+    try { const r = await api("POST", "/api/settings/ai/probe", {}); probeRes = Object.fromEntries(r.results.map((x) => [x.id, x]));
+      const ok = r.results.filter((x) => x.ok).length; showMsg(msg, `${ok} من ${r.results.length} شغالين (موديل ${r.model})`, ok ? "ok" : "err"); draw(r.settings); }
+    catch (e) { showMsg(msg, e.message); } finally { probeBtn.disabled = false; }
+  });
+  try { draw(await api("GET", "/api/settings/ai")); } catch (e) { showMsg(msg, e.message); }
+  return shell("settings", h("h1", { text: "الإعدادات" }), msg,
+    h("section", { class: "card" }, h("h2", { text: "مفاتيح Gemini" }),
+      h("p", { class: "small muted", text: "المفاتيح بتتخزن على جهازك بس (data/secrets.json)، ومش بتظهر هنا غير آخر 4 حروف، ومش بتتسجل في أي لوج." }),
+      info, list, h("div", { class: "row" }, input, addBtn), probeBtn));
 }
 
 // ---------- teams screen (live via SSE, polling fallback) ----------
@@ -379,6 +463,7 @@ async function render() {
   stopTeamsStream(); wideNext = false;
   const wp = /^\/projects\/([0-9a-f-]{36})$/.exec(path);
   if (wp) return app.replaceChildren(await workspacePage(wp[1]));
+  if (path === "/settings") return app.replaceChildren(await settingsPage());
   if (path === "/teams") return app.replaceChildren(await teamsPage());
   if (path === "/projects") return app.replaceChildren(await projectsPage());
   if (path === "/") return app.replaceChildren(await dashboardPage());

@@ -1,3 +1,5 @@
+import type { Provider } from "../src/server/ai/provider.ts";
+import type { KeyStore } from "../src/server/ai/secrets.ts";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -10,7 +12,7 @@ import { migrate } from "../src/server/db/migrate.ts";
 import { createApp } from "../src/server/http/app.ts";
 
 export interface TestApp {
-  db: Db; dir: string; base: string; server: Server; now: Date;
+  db: Db; ai: ReturnType<typeof createApp>["ai"]; dir: string; base: string; server: Server; now: Date;
   setNow(iso: string): void; close(): Promise<void>;
   client(): Client;
 }
@@ -21,17 +23,18 @@ export interface Client {
   raw(method: string, path: string, body: Buffer, contentType: string): Promise<{ status: number; json: any }>;
 }
 
-export async function startApp(startIso = "2026-12-03T10:00:00.000Z", env: Record<string, string> = {}): Promise<TestApp> {
+export async function startApp(startIso = "2026-12-03T10:00:00.000Z", env: Record<string, string> = {}, provider?: Provider, keys?: KeyStore): Promise<TestApp> {
   const db = openSqlite(":memory:");
   await migrate(db);
   const state = { now: new Date(startIso) };
   const dir = mkdtempSync(join(tmpdir(), "cm-test-"));
-  const config = loadConfig({ PORT: "0", DB_PATH: ":memory:", REGISTER_LIMIT_PER_HOUR: "1000", PROJECTS_DIR: dir, SSE_INTERVAL_MS: "100", ...env });
-  const server = createServer(createApp({ db, config, clock: () => state.now }));
+  const config = loadConfig({ PORT: "0", DB_PATH: ":memory:", REGISTER_LIMIT_PER_HOUR: "1000", PROJECTS_DIR: dir, SECRETS_PATH: join(dir, "secrets.json"), SSE_INTERVAL_MS: "100", ...env });
+  const handler = createApp({ db, config, clock: () => state.now, provider, keys });
+  const server = createServer(handler);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const app: TestApp = {
-    db, base, server,
+    db, base, server, ai: handler.ai,
     get now() { return state.now; },
     setNow(iso) { state.now = new Date(iso); },
     dir,

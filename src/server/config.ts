@@ -2,6 +2,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+export const PINNED_MODEL = "gemini-3.5-flash-lite";
+
 export interface Config {
   port: number;
   host: string;
@@ -12,6 +14,10 @@ export interface Config {
   registerLimitPerHour: number;
   projectsDir: string;
   sseIntervalMs: number;
+  secretsPath: string;
+  geminiBaseUrl?: string;
+  allowModelFallback: boolean;
+  models: { lite: string; standard: string; pro: string };
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -28,5 +34,16 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     registerLimitPerHour: Number(env.REGISTER_LIMIT_PER_HOUR ?? 10),
     projectsDir: env.PROJECTS_DIR ?? (env.DB_PATH === ":memory:" ? join(tmpdir(), "codemind-mem-projects") : join(dirname(env.DB_PATH ?? "data/codemind.db"), "projects")),
     sseIntervalMs: Number(env.SSE_INTERVAL_MS ?? 2000),
+    geminiBaseUrl: env.GEMINI_BASE_URL,
+    secretsPath: env.SECRETS_PATH ?? (env.DB_PATH === ":memory:" ? join(tmpdir(), "codemind-mem-secrets.json") : join(dirname(env.DB_PATH ?? "data/codemind.db"), "secrets.json")),
+    // Model names are configurable because providers rename them; the live probe checks they exist.
+    // One pinned model for every tier. Per Google's model page it is the Stable version of Gemini 3.5 Flash-Lite
+    // (not a preview, not a -latest alias). Override per tier only deliberately.
+    models: {
+      lite: env.GEMINI_MODEL_LITE ?? PINNED_MODEL,
+      standard: env.GEMINI_MODEL_STANDARD ?? env.GEMINI_MODEL_LITE ?? PINNED_MODEL,
+      pro: env.GEMINI_MODEL_PRO ?? env.GEMINI_MODEL_LITE ?? PINNED_MODEL,
+    },
+    allowModelFallback: env.GEMINI_ALLOW_FALLBACK === "true",
   };
 }

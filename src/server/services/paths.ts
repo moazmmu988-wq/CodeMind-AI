@@ -1,14 +1,17 @@
 import { HttpError } from "../errors.ts";
 
+const MB = 1024 * 1024;
+/** Sized for real projects (a mid-size app repo without node_modules). Plain object so tests can lower them. */
 export const LIMITS = {
   maxFileBytes: 512 * 1024,
-  maxProjectBytes: 5 * 1024 * 1024,
-  maxFiles: 300,
-  maxZipBytes: 5 * 1024 * 1024,
-  maxZipEntries: 1000,
+  maxProjectBytes: 100 * MB,
+  maxFiles: 5000,
+  maxZipBytes: 30 * MB,
+  maxZipEntries: 20000,
   maxPathLength: 200,
-  maxDepth: 8,
-} as const;
+  maxDepth: 12,
+};
+export const mbText = (b: number) => (b >= MB ? Math.round(b / MB) + "MB" : Math.round(b / 1024) + "KB");
 
 export const TEXT_EXT = new Set([
   "html", "htm", "css", "js", "mjs", "json", "txt", "md", "svg", "xml", "ts", "tsx", "jsx", "csv", "webmanifest",

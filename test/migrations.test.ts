@@ -5,7 +5,7 @@ import { migrate } from "../src/server/db/migrate.ts";
 
 test("migrations apply once, are idempotent, and create all section-23 tables", async () => {
   const db = openSqlite(":memory:");
-  assert.deepEqual(await migrate(db), ["0001_init.sql", "0002_teams_preview.sql"]);
+  assert.deepEqual(await migrate(db), ["0001_init.sql", "0002_teams_preview.sql", "0003_ai_cache.sql", "0004_build_phases.sql"]);
   assert.deepEqual(await migrate(db), []);
   const names = (await db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table'")).map((r) => r.name);
   for (const t of ["users","email_verifications","sessions","subscriptions","projects","daily_project_usage","project_files",

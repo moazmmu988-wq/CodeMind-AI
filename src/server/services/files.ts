@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Db } from "../adapters/db.ts";
 import type { FileStore } from "../adapters/files.ts";
 import { HttpError } from "../errors.ts";
-import { LANG, LIMITS, extOf, isTextPath, mustPath } from "./paths.ts";
+import { LANG, LIMITS, extOf, isTextPath, mbText, mustPath } from "./paths.ts";
 import { readZip, ZipError, type ZipSkip } from "./zip.ts";
 
 export interface FileRow {
@@ -26,11 +26,11 @@ async function usage(db: Db, projectId: string, path: string) {
 
 export async function putFile(db: Db, store: FileStore, projectId: string, rawPath: unknown, data: Buffer, now: Date) {
   const path = mustPath(rawPath);
-  if (data.length > LIMITS.maxFileBytes) throw new HttpError(413, "file_too_large", "الملف أكبر من 512KB");
+  if (data.length > LIMITS.maxFileBytes) throw new HttpError(413, "file_too_large", `الملف أكبر من ${mbText(LIMITS.maxFileBytes)}`);
   const u = await usage(db, projectId, path);
-  if (u.existing === null && u.n >= LIMITS.maxFiles) throw new HttpError(413, "too_many_files", "وصلت الحد الأقصى لعدد الملفات (300)");
+  if (u.existing === null && u.n >= LIMITS.maxFiles) throw new HttpError(413, "too_many_files", `وصلت الحد الأقصى لعدد الملفات (${LIMITS.maxFiles})`);
   if (u.bytes - (u.existing ?? 0) + data.length > LIMITS.maxProjectBytes)
-    throw new HttpError(413, "project_too_large", "حجم المشروع تعدى 5MB");
+    throw new HttpError(413, "project_too_large", `حجم المشروع تعدى ${mbText(LIMITS.maxProjectBytes)}`);
   await store.write(projectId, path, data);
   const hash = createHash("sha256").update(data).digest("hex");
   const ts = now.toISOString();
@@ -66,8 +66,8 @@ export async function importZip(db: Db, store: FileStore, projectId: string, zip
   try { parsed = readZip(zip); } catch (e) {
     if (e instanceof ZipError) {
       const msgs: Record<string, string> = {
-        zip_too_large: "ملف الـ ZIP أكبر من 5MB", invalid_zip: "ملف ZIP مش صالح", zip64_unsupported: "ZIP64 مش مدعوم",
-        too_many_entries: "ZIP فيه ملفات كتير جداً", zip_content_too_large: "محتوى الـ ZIP أكبر من 5MB بعد الفك",
+        zip_too_large: `ملف الـ ZIP أكبر من ${mbText(LIMITS.maxZipBytes)}`, invalid_zip: "ملف ZIP مش صالح", zip64_unsupported: "ZIP64 مش مدعوم",
+        too_many_entries: "ZIP فيه ملفات كتير جداً", zip_content_too_large: `محتوى الـ ZIP أكبر من ${mbText(LIMITS.maxProjectBytes)} بعد الفك`,
       };
       throw new HttpError(400, e.message, msgs[e.message] ?? "ملف ZIP مش صالح");
     }
@@ -83,8 +83,8 @@ export async function importZip(db: Db, store: FileStore, projectId: string, zip
     if (!existing.has(f.path)) count++;
     bytes += f.data.length - (existing.get(f.path) ?? 0);
   }
-  if (count > LIMITS.maxFiles) throw new HttpError(413, "too_many_files", "عدد الملفات هيعدي الحد (300)");
-  if (bytes > LIMITS.maxProjectBytes) throw new HttpError(413, "project_too_large", "حجم المشروع هيعدي 5MB");
+  if (count > LIMITS.maxFiles) throw new HttpError(413, "too_many_files", `عدد الملفات هيعدي الحد (${LIMITS.maxFiles})`);
+  if (bytes > LIMITS.maxProjectBytes) throw new HttpError(413, "project_too_large", `حجم المشروع هيعدي ${mbText(LIMITS.maxProjectBytes)}`);
   const added: string[] = [];
   for (const f of parsed.files) { await putFile(db, store, projectId, f.path, f.data, now); added.push(f.path); }
   return { added, skipped };

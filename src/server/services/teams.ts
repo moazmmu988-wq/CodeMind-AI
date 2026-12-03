@@ -43,9 +43,9 @@ export async function listTeams(db: Db, userId: string, now: Date): Promise<Team
     const views: AgentView[] = [];
     for (const a of agents) {
       const run = await db.get<{ status: string; input_summary: string | null; created_at: string }>(
-        `SELECT r.status, k.input_summary, r.created_at FROM agent_runs r JOIN ai_tasks k ON k.id = r.task_id
+        `SELECT r.status, COALESCE(r.label, k.input_summary) AS input_summary, r.created_at FROM agent_runs r JOIN ai_tasks k ON k.id = r.task_id
          WHERE k.user_id = ? AND k.team_id = ? AND r.agent_name = ?
-         ORDER BY CASE WHEN r.status IN ('running','working') THEN 0 ELSE 1 END, r.created_at DESC LIMIT 1`,
+         ORDER BY CASE WHEN r.status IN ('running','working') THEN 0 ELSE 1 END, r.created_at DESC, r.rowid DESC LIMIT 1`,
         [userId, t.id, a.name]);
       views.push({ id: a.id, name: a.name, role: a.role, state: mapState(run?.status),
         task: run ? run.input_summary : null, since: run ? run.created_at : null });
