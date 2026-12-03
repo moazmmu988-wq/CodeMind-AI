@@ -321,6 +321,28 @@ describe("plan repair", () => {
   });
 });
 
+describe("thinking defaults per build stage", () => {
+  test("plan and code get high, a repair gets medium", async () => {
+    const seen: string[] = [];
+    const two = JSON.stringify({ phases: [{ title: "lib", goal: "x", interface: "main.js", verify: [] }, { title: "more", goal: "y", verify: [] }] });
+    const prov = new Scripted((req) => {
+      if (req.system!.includes("Team Leader")) { seen.push("plan:" + req.thinking); return two; }
+      const attempt = /ATTEMPT (\d)/.exec(req.prompt)![1];
+      seen.push("attempt" + attempt + ":" + req.thinking);
+      if (/CURRENT PHASE 1/.test(req.prompt)) return block("main.js", attempt === "1" ? "let n = ;" : "let n = 1; console.log(n);"); // attempt 1 has a syntax error, so the phase must be repaired
+      return block("app.js", "document.title = 'x';");
+    });
+    const { app, c, pid } = await buildSetup(prov);
+    try {
+      const r = await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: "ابني" }); await app.ai.tasks.idle();
+      const tk = (await c.call("GET", "/api/ai/tasks/" + r.json.id)).json;
+      assert.deepEqual(seen.filter((x) => x.startsWith("attempt")), ["attempt1:high", "attempt2:medium", "attempt1:high"]);
+      assert.ok(seen.filter((x) => x.startsWith("plan")).every((x) => x === "plan:high"), JSON.stringify(seen));
+      assert.equal(tk.phases[0].status, "unchecked"); // a printed line is not behaviour evidence here
+    } finally { await app.close(); }
+  });
+});
+
 describe("tests required + behaviour evidence", () => {
   const plan = JSON.stringify({ phases: [{ title: "lib", goal: "x", interface: "calc.js add", verify: [{ type: "run", file: "calc.js", expect: "calc" }] }, { title: "more", goal: "y", verify: [] }] });
   test("a logic phase without tests is sent back once; with tests it passes and counts as verified; output-string-only is 'unchecked'", async () => {

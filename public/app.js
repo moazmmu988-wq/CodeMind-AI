@@ -1,10 +1,7 @@
 // CodeMind AI web client (Phase 1). Vanilla ES modules, no build step.
 // All user-controlled text is rendered with textContent (never innerHTML).
 const app = document.getElementById("app");
-// A phone must never get the desktop sidebar. Width alone is not enough: with "desktop site" on, the layout
-// viewport is ~980px wide and the width breakpoints cannot tell a phone from a desktop.
-const isPhone = matchMedia("(pointer:coarse)").matches || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-if (isPhone) document.documentElement.classList.add("phone");
+// The mobile/desktop mode (a phone never gets the desktop layout, whatever its viewport) is set by /mode.js in <head>.
 let me = null; // { user, quota }
 
 function h(tag, props = {}, ...kids) {

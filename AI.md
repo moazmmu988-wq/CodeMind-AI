@@ -9,7 +9,7 @@ Up to 4 keys in `data/secrets.json` (mode 600, gitignored). Keys belong to the i
 `review` (one batched call for 3 agents), `tests`, `fix`, `full`, `build`.
 
 ## Thinking
-`thinking`: `minimal|low|medium|high` (Gemini 3 maximum is high), as a string or `{plan,build,fix}`. Defaults: plan/build/fix = high, review/tests = low. High burns more of the free quota; thought tokens are counted in `ai_usage`.
+`thinking`: `minimal|low|medium|high` (Gemini 3 maximum is high), as a string or `{plan,build,fix}`. Defaults for a build: plan = high, build = high, fix = medium; review/tests = low. Measured on `gemini-3.5-flash-lite` (Dec 2026, same prompt per level, wall clock, medians of 1-4 runs): plan 12s at high vs 3.6s at medium; writing code 12s vs 11s; a fix 46s at high vs 37s at medium (23-50s), and a phase can need three fixes, so the repeated calls get the cheaper level. `minimal` and `low` both report zero thought tokens on this model, so they behave the same. High burns more of the free quota; thought tokens are counted in `ai_usage`. A very high thinking level can spend a small `maxOutputTokens` budget entirely on thoughts and return an empty text (the build calls use 40000).
 
 ## Build (the Team Leader loop)
 1. Team Leader plans up to 12 phases (JSON, one retry if invalid).

@@ -19,8 +19,13 @@ export const minPhases = (requestLength: number) => (requestLength < 1500 ? 2 : 
 export const MAX_ATTEMPTS = 3;
 export const MAX_CALLS = 90;
 export type BuildThinking = { plan: ThinkingLevel; build: ThinkingLevel; fix: ThinkingLevel };
-/** Deep thinking goes to the steps that decide quality: planning, writing the code, debugging. Verification itself is real execution (no model). */
-export const DEFAULT_BUILD_THINKING: BuildThinking = { plan: "high", build: "high", fix: "high" };
+/**
+ * Measured on gemini-3.5-flash-lite (Dec 2026, same prompt per level): planning 12s at high vs 3.6s at medium,
+ * writing code 12s vs 11s, a fix 46s at high vs 37s at medium (a phase can need 3 fixes). So: high where it is
+ * cheap and decisive (one plan call, one build call per attempt), medium for the repeated repair calls.
+ * A task can still override this per stage ({plan,build,fix} or one level for all).
+ */
+export const DEFAULT_BUILD_THINKING: BuildThinking = { plan: "high", build: "high", fix: "medium" };
 void THINKING_LEVELS;
 const MAX_FILES_PER_STEP = 12;
 const BIG_PROJECT_FILES = 40;

@@ -51,17 +51,10 @@ button.danger{background:transparent;border:1px solid #7f2a2a;color:var(--bad)}
 .empty{text-align:center;padding:1.5rem;color:var(--muted)}
 .spin{display:inline-block;width:1rem;height:1rem;border:2px solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:s .8s linear infinite;vertical-align:-3px}
 @keyframes s{to{transform:rotate(360deg)}}
-@media (max-width:900px){
-  .layout{grid-template-columns:1fr}
-  .side{display:none}
-  .topbar{display:flex}
-  .main{padding:1rem}
-}
-/* A phone never gets the desktop sidebar, even in "desktop site" mode where the layout viewport is ~980px. */
-.phone .layout{grid-template-columns:1fr}
-.phone .side{display:none!important}
-.phone .topbar{display:flex}
-.phone .main{padding:1rem}
+.mobile .layout{grid-template-columns:1fr}
+.mobile .side{display:none}
+.mobile .topbar{display:flex}
+.mobile .main{padding:1rem}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
 
 .main.wide{max-width:none}
@@ -83,13 +76,9 @@ iframe.preview{flex:1;min-height:55vh;width:100%;border:1px solid var(--line);bo
 .badge.st-working{background:#0f2e26;border-color:#1f6b55;color:#a7f3d0}
 .badge.st-done{background:#13264a;border-color:var(--blue);color:#bcd4ff}
 .badge.st-failed{background:#3b1620;border-color:#7f2a2a;color:#fecaca}
-@media (max-width:900px){
-  .tabs{display:flex}
-  .wsgrid{grid-template-columns:1fr}
-  .ws[data-tab=files] .p-code,.ws[data-tab=files] .p-preview,
-  .ws[data-tab=code] .p-files,.ws[data-tab=code] .p-preview,
-  .ws[data-tab=preview] .p-files,.ws[data-tab=preview] .p-code{display:none}
-}
+.mobile .tabs{display:flex}
+.mobile .wsgrid{grid-template-columns:1fr}
+.mobile .ws[data-tab=files] .p-code,.mobile .ws[data-tab=files] .p-preview,.mobile .ws[data-tab=code] .p-files,.mobile .ws[data-tab=code] .p-preview,.mobile .ws[data-tab=preview] .p-files,.mobile .ws[data-tab=preview] .p-code{display:none}
 
 .aipanel{margin-top:1rem;display:grid;gap:.6rem}
 .aipanel textarea,.aipanel select{width:100%}
@@ -155,42 +144,36 @@ select{background:#0b1128;border:1px solid var(--line);border-radius:10px;color:
 .device .notch,.device .btn{display:none}
 .device .urlbar{display:none}
 iframe.preview{min-height:60vh;border:0;border-radius:0;display:block}
-@media (max-width:900px){
-  .wstop .tr .seg,.wstop .lang{display:none}
-  .stage{order:1}.chat{order:2;border-top:1px solid var(--line)}.wsmain{display:flex}
-  .feed{max-height:55vh}
-  .ws[data-tab=preview] .p-files,.ws[data-tab=preview] .p-code,
-  .ws[data-tab=files] .p-preview,.ws[data-tab=files] .p-code,
-  .ws[data-tab=code] .p-preview,.ws[data-tab=code] .p-files{display:none}
-  .ws[data-tab=preview] .pvwrap{display:flex}
-  .pvwrap{padding:.5rem}
-  .device{max-width:none}
-}
-@media (min-width:901px){
-  .tabs{display:none !important}
-  .ws.wsx{height:100vh;display:flex;flex-direction:column;overflow:hidden}
-  .ws.wsx>.msg{margin:.4rem .8rem}
-  .wsmain{flex:1;min-height:0;display:grid;grid-template-columns:minmax(340px,38%) 1fr;direction:ltr}
-  .wsmain>*{direction:rtl}
-  .chat{border-inline-end:0;border-right:1px solid var(--line)}
-  .stage{overflow:auto}
-  .ws[data-tab=preview] .codewrap{display:none}
-  .ws[data-tab=code] .pvwrap,.ws[data-tab=files] .pvwrap{display:none}
-  .ws[data-tab=code] .codewrap,.ws[data-tab=files] .codewrap{display:grid;grid-template-columns:200px minmax(0,1fr);gap:.6rem;padding:.7rem;height:100%}
-  .ws[data-tab=code] .p-files,.ws[data-tab=code] .p-code{display:flex}
-  .pvwrap{padding:1rem 1rem}
+.mobile .wstop .tr .seg,.mobile .wstop .lang{display:none}
+.mobile .stage{order:1}.mobile .chat{order:2;border-top:1px solid var(--line)}.mobile .wsmain{display:flex}
+.mobile .feed{max-height:55vh}
+.mobile .ws[data-tab=preview] .p-files,.mobile .ws[data-tab=preview] .p-code,.mobile .ws[data-tab=files] .p-preview,.mobile .ws[data-tab=files] .p-code,.mobile .ws[data-tab=code] .p-preview,.mobile .ws[data-tab=code] .p-files{display:none}
+.mobile .ws[data-tab=preview] .pvwrap{display:flex}
+.mobile .pvwrap{padding:.5rem}
+.mobile .device{max-width:none}
+.desk .tabs{display:none !important}
+.desk .ws.wsx{height:100vh;display:flex;flex-direction:column;overflow:hidden}
+.desk .ws.wsx>.msg{margin:.4rem .8rem}
+.desk .wsmain{flex:1;min-height:0;display:grid;grid-template-columns:minmax(340px,38%) 1fr;direction:ltr}
+.desk .wsmain>*{direction:rtl}
+.desk .chat{border-inline-end:0;border-right:1px solid var(--line)}
+.desk .stage{overflow:auto}
+.desk .ws[data-tab=preview] .codewrap{display:none}
+.desk .ws[data-tab=code] .pvwrap,.desk .ws[data-tab=files] .pvwrap{display:none}
+.desk .ws[data-tab=code] .codewrap,.desk .ws[data-tab=files] .codewrap{display:grid;grid-template-columns:200px minmax(0,1fr);gap:.6rem;padding:.7rem;height:100%}
+.desk .ws[data-tab=code] .p-files,.desk .ws[data-tab=code] .p-code{display:flex}
+.desk .pvwrap{padding:1rem 1rem}
   /* phone mockup: rounded body, thin bezel, notch, side buttons */
-  .device{width:auto;max-width:none;height:min(calc(100vh - 150px),780px);aspect-ratio:9/19;background:#0a0a0c;border-radius:52px;padding:5px;box-shadow:0 0 0 1.5px #8d8d94,0 0 0 3px #1a1a1d,0 20px 60px #0009}
-  .device .screen{height:100%;border-radius:47px;background:#fff}
-  .device .notch{display:block;position:absolute;top:11px;left:50%;transform:translateX(-50%);width:30%;height:22px;background:#0a0a0c;border-radius:14px;z-index:3}
-  .device .btn{display:block;position:absolute;background:#8d8d94;width:2px;border-radius:1px}
-  .device .b1{left:-4.5px;top:15%;height:18px}.device .b2{left:-4.5px;top:21%;height:34px}.device .b3{left:-4.5px;top:28%;height:34px}.device .b4{right:-4.5px;top:25%;height:56px}
-  .device iframe.preview{height:100%;min-height:0;position:absolute;inset:0;width:100%}
+.desk .device{width:auto;max-width:none;height:min(calc(100vh - 150px),780px);aspect-ratio:9/19;background:#0a0a0c;border-radius:52px;padding:5px;box-shadow:0 0 0 1.5px #8d8d94,0 0 0 3px #1a1a1d,0 20px 60px #0009}
+.desk .device .screen{height:100%;border-radius:47px;background:#fff}
+.desk .device .notch{display:block;position:absolute;top:11px;left:50%;transform:translateX(-50%);width:30%;height:22px;background:#0a0a0c;border-radius:14px;z-index:3}
+.desk .device .btn{display:block;position:absolute;background:#8d8d94;width:2px;border-radius:1px}
+.desk .device .b1{left:-4.5px;top:15%;height:18px}.desk .device .b2{left:-4.5px;top:21%;height:34px}.desk .device .b3{left:-4.5px;top:28%;height:34px}.desk .device .b4{right:-4.5px;top:25%;height:56px}
+.desk .device iframe.preview{height:100%;min-height:0;position:absolute;inset:0;width:100%}
   /* browser frame alternative for websites */
-  .stage.browser .device{width:min(100%,900px);height:min(calc(100vh - 150px),720px);aspect-ratio:auto;border-radius:12px;padding:0;box-shadow:0 0 0 1px #2b2b30,0 20px 60px #0009;background:#16161a}
-  .stage.browser .device .screen{border-radius:0 0 12px 12px;margin-top:34px;height:calc(100% - 34px)}
-  .stage.browser .device .notch,.stage.browser .device .btn{display:none}
-  .stage.browser .device .urlbar{display:block;position:absolute;top:0;left:0;right:0;height:34px;line-height:34px;text-align:center;font-size:.78rem;color:#8b93b5;background:#16161a;z-index:3;border-radius:12px 12px 0 0}
-  .stage.browser .device .screen{position:static}.stage.browser .device .screen iframe{position:absolute;top:34px;height:calc(100% - 34px)}
-}
-@media (min-width:901px){.layout.full{grid-template-columns:1fr}.layout.full .side{display:none}}
+.desk .stage.browser .device{width:min(100%,900px);height:min(calc(100vh - 150px),720px);aspect-ratio:auto;border-radius:12px;padding:0;box-shadow:0 0 0 1px #2b2b30,0 20px 60px #0009;background:#16161a}
+.desk .stage.browser .device .screen{border-radius:0 0 12px 12px;margin-top:34px;height:calc(100% - 34px)}
+.desk .stage.browser .device .notch,.desk .stage.browser .device .btn{display:none}
+.desk .stage.browser .device .urlbar{display:block;position:absolute;top:0;left:0;right:0;height:34px;line-height:34px;text-align:center;font-size:.78rem;color:#8b93b5;background:#16161a;z-index:3;border-radius:12px 12px 0 0}
+.desk .stage.browser .device .screen{position:static}.desk .stage.browser .device .screen iframe{position:absolute;top:34px;height:calc(100% - 34px)}
+.desk .layout.full{grid-template-columns:1fr}.desk .layout.full .side{display:none}

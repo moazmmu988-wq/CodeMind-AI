@@ -450,7 +450,7 @@ describe("pinned model", () => {
 });
 
 describe("thinking levels per task", () => {
-  test("build: plan/build/fix default to high; per-task override as one level or per step; invalid level refused", async () => {
+  test("build: defaults per stage; per-task override as one level or per step; invalid level refused", async () => {
     const fake = new Fake(); fake.behave = () => ({ text: "not a plan", inputTokens: 1, outputTokens: 1, thinkingTokens: 700 });
     const { app, c, pid } = await setup([KEY_A], fake, {});
     try {
