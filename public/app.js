@@ -90,13 +90,13 @@ async function logout() {
   me = null; go("/login");
 }
 
-let wideNext = false;
+let wideNext = false, fullNext = false;
 function shell(active, ...content) {
   const links = [["/", "لوحة التحكم", "dash"], ["/projects", "المشاريع", "projects"], ["/teams", "الفرق", "teams"], ["/settings", "الإعدادات", "settings"]];
   const nav = () => links.map(([href, label, key]) =>
     h("a", { href, "data-link": true, class: active === key ? "active" : "", text: label, ...(active === key ? { "aria-current": "page" } : {}) }));
   const who = h("div", { class: "small muted", text: me.user.displayName || me.user.email });
-  return h("div", { class: "layout" },
+  return h("div", { class: "layout" + (fullNext ? " full" : "") },
     h("aside", { class: "side" },
       h("div", { class: "grad", text: "CodeMind AI" }), h("nav", {}, nav()),
       h("div", { class: "grow" }), who,
@@ -217,7 +217,7 @@ async function workspacePage(id) {
   let project;
   try { project = (await api("GET", "/api/projects/" + id)).project; }
   catch (err) { return shell("projects", h("div", { class: "msg err", text: err.message }), h("a", { href: "/projects", "data-link": true, text: "رجوع للمشاريع" })); }
-  wideNext = true;
+  wideNext = true; fullNext = true;
   const state = { files: [], current: null, dirty: false, tab: "code" };
   const msg = msgBox();
   const tree = h("div", { class: "tree", role: "tree", "aria-label": "ملفات المشروع" });
@@ -229,7 +229,7 @@ async function workspacePage(id) {
   const pvMsg = h("div", { class: "small muted", text: "" });
   const zipInput = h("input", { type: "file", accept: ".zip,application/zip", style: "display:none" });
 
-  const setTab = (t) => { state.tab = t; root.dataset.tab = t; for (const b of tabs.children) b.className = b.dataset.t === t ? "active" : ""; };
+  const setTab = (t) => { state.tab = t; root.dataset.tab = t; for (const b of tabs.children) b.className = b.dataset.t === t ? "active" : ""; for (const b of root.querySelectorAll(".vbtn")) b.classList.toggle("on", (t === "preview") === (b.dataset.v === "preview")); };
   const tabs = h("div", { class: "tabs", role: "tablist" },
     ...[["files", "الملفات"], ["code", "الكود"], ["preview", "المعاينة"]].map(([t, label]) =>
       h("button", { class: "ghost", "data-t": t, role: "tab", text: label, onclick: () => setTab(t) })));
@@ -257,7 +257,7 @@ async function workspacePage(id) {
       state.current = path; state.dirty = false; pathLabel.textContent = path;
       if (f.binary) { editor.value = ""; editor.disabled = true; saveBtn.disabled = true; showMsg(msg, "ملف ثنائي (صورة/خط): بيظهر في المعاينة بس مش بيتعدّل هنا.", "ok"); }
       else { editor.value = f.content; editor.disabled = false; saveBtn.disabled = true; }
-      delBtn.disabled = false; renderTree(); setTab("code");
+      delBtn.disabled = false; renderTree(); if (state.tab === "files") setTab("code");
     } catch (err) { showMsg(msg, err.message); }
   }
   editor.addEventListener("input", () => { state.dirty = true; saveBtn.disabled = false; });
@@ -297,59 +297,115 @@ async function workspacePage(id) {
       await loadFiles(); await refreshPreview();
     } catch (err) { showMsg(msg, err.message); } finally { zipBtn.disabled = false; }
   });
-  const reloadBtn = h("button", { class: "ghost", text: "تحديث المعاينة", onclick: refreshPreview });
-
-  // ---- AI team panel (Phase 3) ----
+  
+  // ---- conversation feed + composer (Atoms-style) ----
   const aiKind = h("select", { "aria-label": "نوع المهمة" },
-    ...[["build", "ابني المشروع على مراحل (تشغيل وتحقق فعلي بعد كل مرحلة)"], ["review", "مراجعة (تحليل + أخطاء + أمان) بطلب واحد"], ["tests", "اكتب اختبارات"], ["fix", "اقتراح تعديلات"], ["full", "كامل: مراجعة ثم تعديلات واختبارات"]].map(([v, t]) => h("option", { value: v, text: t })));
-  const aiThink = h("select", { "aria-label": "مستوى التفكير" }, ...[["", "التفكير: تلقائي (عميق للبناء والتعديل، خفيف للباقي)"], ["minimal", "تفكير أدنى (أرخص)"], ["low", "تفكير خفيف"], ["medium", "تفكير متوسط"], ["high", "تفكير عميق (أقوى وأغلى في الكوتة)"]].map(([v, t]) => h("option", { value: v, text: t })));
-  const aiText = h("textarea", { rows: "3", maxlength: "30000", placeholder: "الصق وصف المشروع كامل هنا (للبناء) أو اكتب طلب قصير (للمراجعة والاختبارات)", "aria-label": "طلبك للفريق" });
-  const aiBtn = h("button", { text: "شغّل الفريق" });
+    ...[["build", "ابني المشروع على مراحل (تشغيل وتحقق فعلي بعد كل مرحلة)"], ["review", "مراجعة (تحليل + أخطاء + أمان) بطلب واحد"], ["tests", "اكتب اختبارات"], ["fix", "اقتراح تعديلات"], ["full", "كامل: مراجعة ثم تعديلات واختبارات"]].map(([v, l]) => h("option", { value: v, text: l })));
+  const aiThink = h("select", { "aria-label": "مستوى التفكير" }, ...[["", "التفكير: تلقائي (عميق للبناء والتعديل، خفيف للباقي)"], ["minimal", "تفكير أدنى (أرخص)"], ["low", "تفكير خفيف"], ["medium", "تفكير متوسط"], ["high", "تفكير عميق (أقوى وأغلى في الكوتة)"]].map(([v, l]) => h("option", { value: v, text: l })));
+  const aiText = h("textarea", { rows: "1", maxlength: "30000", placeholder: "وصف التطبيق الذي تريد إنشاءه", "aria-label": "طلبك للفريق" });
+  const aiBtn = h("button", { class: "send", "aria-label": "إرسال", text: "↑" });
   const aiStatus = h("div", { class: "small muted", role: "status" });
-  const aiOut = h("pre", { class: "aiout", dir: "auto" });
-  const aiPhases = h("div", { class: "phases" });
+  const feed = h("div", { class: "feed", role: "log", "aria-label": "المحادثة" });
   const PH = { pending: "مستني", building: "بيبني", verifying: "بيتحقق (تشغيل فعلي)", done: "اشتغلت ✓", failed: "فشلت ✗", skipped: "اتخطت" };
-  let aiTimer = null;
-  async function pollTask(taskId) {
-    clearTimeout(aiTimer);
-    try {
-      const t = await api("GET", "/api/ai/tasks/" + taskId);
-      const lbl = { running: "شغال...", done: "خلص", failed: "فشل" }[t.task.status] || t.task.status;
-      aiStatus.textContent = lbl + " · " + t.agents.map((a) => a.agent + ":" + a.status + (a.model ? " (" + a.model + (a.usage?.cached ? "، من الكاش" : "") + ")" : "")).join(" · ");
-      aiPhases.replaceChildren(...t.phases.map((p) => h("div", { class: "phase ph-" + p.status },
+  const timers = new Map(); const nodes = new Map(); let lastDay = "";
+  const dayOf = (iso) => new Date(iso).toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" });
+  const timeOf = (iso) => new Date(iso).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
+  function bubble(text) {
+    const long = text.length > 260;
+    const b = h("div", { class: "bubble" + (long ? " clamp" : "") }, h("div", { class: "btext", dir: "auto", text }));
+    if (long) { const more = h("button", { class: "link", text: "عرض المزيد", onclick: () => { const c = b.classList.toggle("clamp"); more.textContent = c ? "عرض المزيد" : "عرض أقل"; } }); b.append(more); }
+    return b;
+  }
+  function agentBody(t) {
+    const lbl = { running: "شغال...", done: "خلص", failed: "فشل" }[t.task.status] || t.task.status;
+    const running = t.agents.filter((a) => a.status === "running").map((a) => a.agent).join("، ");
+    return [h("div", { class: "small " + (t.task.status === "failed" ? "errtext" : "muted"), text: lbl + (running ? " · " + running : "") + (t.agents.find((a) => a.model) ? " · " + t.agents.find((a) => a.model).model : "") }),
+      ...t.phases.map((p) => h("div", { class: "phase ph-" + p.status },
         h("strong", { text: `${p.idx + 1}. ${p.title}` }), " ", h("span", { class: "badge", text: PH[p.status] || p.status }), p.attempts ? h("span", { class: "small muted", text: ` · محاولات: ${p.attempts}` }) : null,
         p.attemptsLog.length ? h("details", {}, h("summary", { class: "small", text: "نتايج الفحوص الفعلية" }),
           ...p.attemptsLog.map((a) => h("div", { class: "small", dir: "auto" }, h("div", { text: `محاولة ${a.attempt}: كتب ${a.wrote.length} ملف` + (a.skipped.length ? `، رفض ${a.skipped.length}` : "") }),
-            ...a.checks.map((c) => h("div", { class: c.ok ? "" : "errtext", text: (c.ok ? "✓ " : "✗ ") + c.name + (c.ok ? "" : " — " + c.detail) }))))) : null)));
-      if (t.task.result) aiOut.textContent = t.task.result;
-      if (t.task.status === "running") aiTimer = setTimeout(() => pollTask(taskId), 1500);
-      else { aiBtn.disabled = false; if (t.task.status === "failed") aiStatus.classList.add("errtext"); }
+            ...a.checks.map((c) => h("div", { class: c.ok ? "" : "errtext", text: (c.ok ? "✓ " : "✗ ") + c.name + (c.ok ? "" : " — " + c.detail) }))))) : null)),
+      t.task.result ? h("details", { open: t.task.status !== "running" }, h("summary", { class: "small", text: "التقرير" }), h("pre", { class: "aiout", dir: "auto", text: t.task.result })) : null];
+  }
+  function messageNode(t) {
+    const body = h("div", { class: "abody" }, agentBody(t));
+    const copy = h("button", { class: "icon", title: "نسخ", "aria-label": "نسخ", text: "⧉", onclick: () => navigator.clipboard?.writeText(t.task.result || "") });
+    return { el: h("div", { class: "agentmsg" }, h("div", { class: "avatar", "aria-hidden": "true", text: "ق" }),
+      h("div", { class: "amain" }, h("div", { class: "ahead" }, h("strong", { text: "قائد الفريق" }), h("span", { class: "muted small", text: "Team Leader" }), h("span", { class: "muted small", text: timeOf(t.task.createdAt) })),
+        body, h("div", { class: "aactions" }, copy, h("button", { class: "pill", text: "المعاينة", onclick: () => { setTab("preview"); refreshPreview(); } })))), body };
+  }
+  function addTask(t, prepend) {
+    const day = dayOf(t.task.createdAt);
+    const parts = [];
+    if (day !== lastDay) { parts.push(h("div", { class: "daysep" }, h("span", { text: day }))); lastDay = day; }
+    parts.push(bubble(t.task.request || ""));
+    const m = messageNode(t); parts.push(m.el); nodes.set(t.task.id, m.body);
+    feed.append(...parts); feed.scrollTop = feed.scrollHeight;
+  }
+  async function pollTask(taskId) {
+    clearTimeout(timers.get(taskId));
+    try {
+      const t = await api("GET", "/api/ai/tasks/" + taskId);
+      const body = nodes.get(taskId); if (body) body.replaceChildren(...agentBody(t));
+      if (t.task.status === "running") { timers.set(taskId, setTimeout(() => pollTask(taskId), 1500)); aiBtn.disabled = true; }
+      else { aiBtn.disabled = false; await loadFiles(); refreshPreview(); }
+      feed.scrollTop = feed.scrollHeight;
     } catch (err) { aiStatus.textContent = err.message; aiBtn.disabled = false; }
   }
-  aiBtn.addEventListener("click", async () => {
-    aiBtn.disabled = true; aiOut.textContent = ""; aiStatus.classList.remove("errtext"); aiStatus.textContent = "بيبدأ...";
+  async function loadFeed() {
     try {
-      const r = await api("POST", `/api/projects/${id}/ai`, { kind: aiKind.value, request: aiText.value, ...(aiThink.value ? { thinking: aiThink.value } : {}) });
-      pollTask(r.id);
+      const { tasks } = await api("GET", `/api/projects/${id}/ai`);
+      const full = [];
+      for (const x of tasks.slice().reverse()) full.push(await api("GET", "/api/ai/tasks/" + x.id));
+      if (!full.length) feed.append(h("div", { class: "empty", text: "ابدأ بوصف التطبيق اللي عايزه. الفريق هيقسّمه لمراحل ويتحقق من كل مرحلة بتشغيل فعلي." }));
+      for (const t of full) { addTask(t); if (t.task.status === "running") pollTask(t.task.id); }
+    } catch (err) { aiStatus.textContent = err.message; }
+  }
+  aiBtn.addEventListener("click", async () => {
+    const text = aiText.value;
+    if (!text.trim()) return;
+    aiBtn.disabled = true; aiStatus.classList.remove("errtext"); aiStatus.textContent = "";
+    try {
+      const r = await api("POST", `/api/projects/${id}/ai`, { kind: aiKind.value, request: text, ...(aiThink.value ? { thinking: aiThink.value } : {}) });
+      feed.querySelector(".empty")?.remove(); aiText.value = ""; aiText.style.height = "";
+      const t = await api("GET", "/api/ai/tasks/" + r.id); addTask(t); pollTask(r.id);
     } catch (err) {
-      aiStatus.textContent = err.message; aiBtn.disabled = false;
+      aiStatus.textContent = err.message; aiStatus.classList.add("errtext"); aiBtn.disabled = false;
       if (err.code === "no_ai_keys") aiStatus.append(" ", h("a", { href: "/settings", "data-link": true, text: "افتح الإعدادات" }));
     }
   });
-  const aiCard = h("section", { class: "card aipanel" }, h("h2", { text: "فريق الذكاء الاصطناعي" }),
-    h("div", { class: "row" }, aiKind, aiThink), h("div", { class: "small muted", text: "التفكير العميق بيحرق كوتة Gemini أسرع بكتير. لو الكوتة بتخلص، قلّله." }),
-    aiText, h("div", { class: "row" }, aiBtn, aiStatus), aiPhases, aiOut);
+  aiText.addEventListener("input", () => { aiText.style.height = "auto"; aiText.style.height = Math.min(aiText.scrollHeight, 160) + "px"; });
+  aiText.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) aiBtn.click(); });
+  const optsBox = h("div", { class: "opts", hidden: true }, aiKind, aiThink, h("div", { class: "small muted", text: "التفكير العميق بيحرق كوتة Gemini أسرع بكتير. لو الكوتة بتخلص، قلّله." }));
+  const composer = h("div", { class: "composer" }, optsBox, aiStatus,
+    h("div", { class: "cbox" }, aiText,
+      h("div", { class: "crow" }, h("button", { class: "icon", title: "رفع ZIP", "aria-label": "إضافة ملفات", text: "+", onclick: () => zipInput.click() }),
+        h("button", { class: "icon", title: "إعدادات المهمة", "aria-label": "إعدادات المهمة", text: "⚙", onclick: () => { optsBox.hidden = !optsBox.hidden; } }), h("span", { class: "grow" }), aiBtn)));
+  const chat = h("section", { class: "chat" }, feed, composer);
 
-  const root = h("div", { class: "ws", "data-tab": "code" },
-    h("div", { class: "row wsbar" }, h("div", {}, h("a", { href: "/projects", "data-link": true, class: "small", text: "← المشاريع" }), h("h1", { text: project.name })),
-      h("div", { class: "row" }, newBtn, zipBtn, zipInput)),
-    msg, tabs,
-    h("div", { class: "wsgrid" },
-      h("section", { class: "card pane p-files" }, h("h2", { text: "الملفات" }), tree),
-      h("section", { class: "card pane p-code" }, h("div", { class: "row" }, pathLabel, h("div", { class: "row" }, saveBtn, delBtn)), editor),
-      h("section", { class: "card pane p-preview" }, h("div", { class: "row" }, h("h2", { text: "المعاينة" }), reloadBtn), pvMsg, frame)),
-    aiCard);
-  setTab("code");
+  // ---- top bar (one row) ----
+  const projMenu = h("div", { class: "pmenu", hidden: true });
+  const nameBtn = h("button", { class: "namebtn", "aria-haspopup": "true", onclick: async () => {
+    projMenu.hidden = !projMenu.hidden;
+    if (!projMenu.hidden) { try { const { projects } = await api("GET", "/api/projects"); projMenu.replaceChildren(...projects.map((p) => h("a", { href: "/projects/" + p.id, "data-link": true, text: p.name })), h("a", { href: "/projects", "data-link": true, class: "muted", text: "كل المشاريع" })); } catch (err) { projMenu.textContent = err.message; } }
+  } }, h("span", { text: project.name }), h("span", { class: "chev", text: "⌄" }));
+  const runBadge = h("span", { class: "runbadge", title: "عدد مهام الفريق في المشروع", text: "◷ ·0" });
+  const viewBtns = [["preview", "معاينة"], ["code", "كود"]].map(([v, l]) => h("button", { class: "vbtn", "data-v": v, text: l, onclick: () => setTab(v) }));
+  const frameBtn = h("button", { class: "icon", title: "تبديل إطار المعاينة (موبايل / متصفح)", "aria-label": "تبديل إطار المعاينة", text: "▭", onclick: () => { stage.classList.toggle("browser"); } });
+  const topbar = h("div", { class: "wstop" },
+    h("div", { class: "tl" }, h("a", { href: "/projects", "data-link": true, class: "icon", title: "المشاريع", text: "←" }), nameBtn, runBadge, projMenu),
+    h("div", { class: "tr" }, h("button", { class: "icon", title: "تحديث المعاينة", "aria-label": "تحديث المعاينة", text: "⟳", onclick: refreshPreview }), h("div", { class: "seg" }, ...viewBtns), newBtn, zipBtn, zipInput, frameBtn,
+      h("select", { class: "lang", "aria-label": "اللغة" }, h("option", { text: "العربية" }))));
+  const device = h("div", { class: "device" }, h("i", { class: "btn b1" }), h("i", { class: "btn b2" }), h("i", { class: "btn b3" }), h("i", { class: "btn b4" }),
+    h("div", { class: "screen" }, h("div", { class: "notch" }), h("div", { class: "urlbar", dir: "ltr", text: "معاينة" }), frame));
+  const stage = h("section", { class: "stage" },
+    h("div", { class: "p-preview pvwrap" }, pvMsg, device),
+    h("div", { class: "codewrap" }, h("section", { class: "card pane p-files" }, h("h2", { text: "الملفات" }), tree),
+      h("section", { class: "card pane p-code" }, h("div", { class: "row" }, pathLabel, h("div", { class: "row" }, saveBtn, delBtn)), editor)));
+  const root = h("div", { class: "ws wsx", "data-tab": "preview" }, topbar, msg, tabs, h("div", { class: "wsmain" }, chat, stage));
+  api("GET", `/api/projects/${id}/ai`).then((r) => { runBadge.textContent = "◷ ·" + r.tasks.length; }).catch(() => {});
+  loadFeed();
+  setTab("preview");
   queueMicrotask(async () => {
     try { await loadFiles(); if (state.files.some((f) => f.path === "index.html")) await openFile("index.html"); await refreshPreview(); }
     catch (err) { showMsg(msg, err.message); }
@@ -461,7 +517,7 @@ async function render() {
     return app.replaceChildren(authPage(path === "/register" ? "register" : "login"));
   }
   if (isAuthPath) return go("/");
-  stopTeamsStream(); wideNext = false;
+  stopTeamsStream(); wideNext = false; fullNext = false;
   const wp = /^\/projects\/([0-9a-f-]{36})$/.exec(path);
   if (wp) return app.replaceChildren(await workspacePage(wp[1]));
   if (path === "/settings") return app.replaceChildren(await settingsPage());

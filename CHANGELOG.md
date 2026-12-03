@@ -16,3 +16,6 @@ Not done: model-based staged file selection for very large repos, Termux/Cloudfl
 
 ## 0.3.1 - build guards and adaptive phases
 Fixer sees the literal checks and may not weaken them; `expect`/`contains` kept only if language-neutral (digit or present in the request); anti-cheat heuristic (special-casing test inputs); no-op attempts fail; planner stops on a contradictory request; adaptive phase budget (4/8/12 by request size, last phase = integration), call cap scales (3 + 3 x phases, max 70).
+
+## 0.3.2 - Atoms-style workspace
+Desktop (>= 901px): full-width workspace, top bar in one row (project menu, run counter, refresh, preview/code toggle, new file, ZIP, frame toggle, language), conversation feed on the left (prompt bubbles with expand, agent messages with avatar, role, time, copy, preview button, day separators), live preview on the right in a CSS phone frame (rounded body, thin bezel, notch, side buttons) or a browser frame; composer with +, settings and send. No credit/balance bar. Phone (< 901px): the tabbed layout (files | code | preview) stays. Also: minimum phases by request size, independent behaviour checks written from the request, protected checks/ files, model-based file pick for projects over 40 files, thin-test honesty line.
