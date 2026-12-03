@@ -90,8 +90,9 @@ async function logout() {
   me = null; go("/login");
 }
 
+let wideNext = false;
 function shell(active, ...content) {
-  const links = [["/", "لوحة التحكم", "dash"], ["/projects", "المشاريع", "projects"]];
+  const links = [["/", "لوحة التحكم", "dash"], ["/projects", "المشاريع", "projects"], ["/teams", "الفرق", "teams"]];
   const nav = () => links.map(([href, label, key]) =>
     h("a", { href, "data-link": true, class: active === key ? "active" : "", text: label, ...(active === key ? { "aria-current": "page" } : {}) }));
   const who = h("div", { class: "small muted", text: me.user.displayName || me.user.email });
@@ -103,7 +104,7 @@ function shell(active, ...content) {
     h("div", {},
       h("header", { class: "topbar" }, h("div", { class: "grad", text: "CodeMind AI" }), h("nav", {}, nav()),
         h("button", { class: "ghost", text: "خروج", onclick: logout })),
-      h("main", { class: "main" }, content)));
+      h("main", { class: "main" + (wideNext ? " wide" : "") }, content)));
 }
 
 // ---------- shared pieces ----------
@@ -126,9 +127,10 @@ function quotaCard(q) {
 
 function projectItem(p, onDelete) {
   return h("div", { class: "item" },
-    h("div", { class: "t" }, h("strong", { text: p.name }),
+    h("div", { class: "t" }, h("a", { href: "/projects/" + p.id, "data-link": true }, h("strong", { text: p.name })),
       h("span", { class: "small muted", text: (p.description ? p.description.slice(0, 80) + " · " : "") + fmtDate(p.created_at) })),
-    h("button", { class: "danger", text: "حذف", onclick: () => onDelete(p) }));
+    h("div", { class: "row" }, h("a", { class: "btn ghost", href: "/projects/" + p.id, "data-link": true, text: "فتح" }),
+      h("button", { class: "danger", text: "حذف", onclick: () => onDelete(p) })));
 }
 
 async function confirmDelete(p) {
@@ -196,6 +198,170 @@ async function projectsPage() {
   return page;
 }
 
+
+// ---------- project workspace: file tree + editor + live preview ----------
+function treeRows(paths) {
+  const rows = [], seen = new Set();
+  for (const p of paths) {
+    const parts = p.split("/");
+    for (let i = 0; i < parts.length - 1; i++) {
+      const dir = parts.slice(0, i + 1).join("/");
+      if (!seen.has(dir)) { seen.add(dir); rows.push({ dir: true, name: parts[i], depth: i, path: dir }); }
+    }
+    rows.push({ dir: false, name: parts[parts.length - 1], depth: parts.length - 1, path: p });
+  }
+  return rows;
+}
+
+async function workspacePage(id) {
+  let project;
+  try { project = (await api("GET", "/api/projects/" + id)).project; }
+  catch (err) { return shell("projects", h("div", { class: "msg err", text: err.message }), h("a", { href: "/projects", "data-link": true, text: "رجوع للمشاريع" })); }
+  wideNext = true;
+  const state = { files: [], current: null, dirty: false, tab: "code" };
+  const msg = msgBox();
+  const tree = h("div", { class: "tree", role: "tree", "aria-label": "ملفات المشروع" });
+  const pathLabel = h("div", { class: "small muted", dir: "ltr", text: "اختار ملف من الشجرة" });
+  const editor = h("textarea", { class: "code", dir: "ltr", spellcheck: "false", disabled: true, "aria-label": "محرر الكود" });
+  const saveBtn = h("button", { text: "حفظ", disabled: true });
+  const delBtn = h("button", { class: "danger", text: "حذف الملف", disabled: true });
+  const frame = h("iframe", { class: "preview", title: "معاينة الموقع", sandbox: "allow-scripts" });
+  const pvMsg = h("div", { class: "small muted", text: "" });
+  const zipInput = h("input", { type: "file", accept: ".zip,application/zip", style: "display:none" });
+
+  const setTab = (t) => { state.tab = t; root.dataset.tab = t; for (const b of tabs.children) b.className = b.dataset.t === t ? "active" : ""; };
+  const tabs = h("div", { class: "tabs", role: "tablist" },
+    ...[["files", "الملفات"], ["code", "الكود"], ["preview", "المعاينة"]].map(([t, label]) =>
+      h("button", { class: "ghost", "data-t": t, role: "tab", text: label, onclick: () => setTab(t) })));
+
+  async function refreshPreview() {
+    try {
+      const { url } = await api("POST", `/api/projects/${id}/preview`, {});
+      frame.src = url; pvMsg.textContent = "المعاينة شغالة (الرابط صالح ساعة)";
+    } catch (err) { pvMsg.textContent = err.message; }
+  }
+  function renderTree() {
+    tree.replaceChildren(...(state.files.length ? treeRows(state.files.map((f) => f.path)).map((r) =>
+      h("button", { class: "node" + (r.dir ? " dir" : "") + (state.current === r.path ? " sel" : ""), role: "treeitem",
+        style: `padding-inline-start:${0.6 + r.depth * 0.9}rem`, dir: "ltr", disabled: r.dir,
+        text: (r.dir ? "📁 " : "") + r.name, onclick: () => openFile(r.path) })) : [h("div", { class: "empty", text: "مفيش ملفات" })]));
+  }
+  async function loadFiles() {
+    state.files = (await api("GET", `/api/projects/${id}/files`)).files; renderTree();
+  }
+  async function openFile(path) {
+    if (state.dirty && !confirm("فيه تعديلات متحفظتش. تتجاهلها؟")) return;
+    msg.className = "";
+    try {
+      const f = await api("GET", `/api/projects/${id}/files?path=${encodeURIComponent(path)}`);
+      state.current = path; state.dirty = false; pathLabel.textContent = path;
+      if (f.binary) { editor.value = ""; editor.disabled = true; saveBtn.disabled = true; showMsg(msg, "ملف ثنائي (صورة/خط): بيظهر في المعاينة بس مش بيتعدّل هنا.", "ok"); }
+      else { editor.value = f.content; editor.disabled = false; saveBtn.disabled = true; }
+      delBtn.disabled = false; renderTree(); setTab("code");
+    } catch (err) { showMsg(msg, err.message); }
+  }
+  editor.addEventListener("input", () => { state.dirty = true; saveBtn.disabled = false; });
+  saveBtn.addEventListener("click", async () => {
+    saveBtn.disabled = true;
+    try {
+      await api("PUT", `/api/projects/${id}/files`, { path: state.current, content: editor.value });
+      state.dirty = false; showMsg(msg, "اتحفظ", "ok"); await refreshPreview();
+    } catch (err) { showMsg(msg, err.message); saveBtn.disabled = false; }
+  });
+  delBtn.addEventListener("click", async () => {
+    if (!state.current || !confirm(`حذف الملف ${state.current}؟`)) return;
+    try {
+      await api("DELETE", `/api/projects/${id}/files?path=${encodeURIComponent(state.current)}`);
+      state.current = null; state.dirty = false; editor.value = ""; editor.disabled = true; saveBtn.disabled = true; delBtn.disabled = true;
+      pathLabel.textContent = "اختار ملف من الشجرة"; await loadFiles(); await refreshPreview(); msg.className = "";
+    } catch (err) { showMsg(msg, err.message); }
+  });
+  const newBtn = h("button", { class: "ghost", text: "+ ملف جديد", onclick: async () => {
+    const path = prompt("اسم الملف (مثال: js/game.js)");
+    if (!path) return;
+    try { await api("PUT", `/api/projects/${id}/files`, { path: path.trim(), content: "" }); await loadFiles(); await openFile(path.trim()); }
+    catch (err) { showMsg(msg, err.message); }
+  } });
+  const zipBtn = h("button", { class: "ghost", text: "رفع ZIP", onclick: () => zipInput.click() });
+  zipInput.addEventListener("change", async () => {
+    const f = zipInput.files[0]; zipInput.value = "";
+    if (!f) return;
+    zipBtn.disabled = true;
+    try {
+      const res = await fetch(`/api/projects/${id}/upload`, { method: "POST", credentials: "same-origin",
+        headers: { "X-Requested-With": "codemind", "Content-Type": "application/zip" }, body: f });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error?.message || "فشل الرفع");
+      const sk = data.skipped.length ? ` · اتخطى ${data.skipped.length} (${[...new Set(data.skipped.map((x) => x.reason))].join("، ")})` : "";
+      showMsg(msg, `اتضاف ${data.added.length} ملف${sk}`, "ok");
+      await loadFiles(); await refreshPreview();
+    } catch (err) { showMsg(msg, err.message); } finally { zipBtn.disabled = false; }
+  });
+  const reloadBtn = h("button", { class: "ghost", text: "تحديث المعاينة", onclick: refreshPreview });
+
+  const root = h("div", { class: "ws", "data-tab": "code" },
+    h("div", { class: "row wsbar" }, h("div", {}, h("a", { href: "/projects", "data-link": true, class: "small", text: "← المشاريع" }), h("h1", { text: project.name })),
+      h("div", { class: "row" }, newBtn, zipBtn, zipInput)),
+    msg, tabs,
+    h("div", { class: "wsgrid" },
+      h("section", { class: "card pane p-files" }, h("h2", { text: "الملفات" }), tree),
+      h("section", { class: "card pane p-code" }, h("div", { class: "row" }, pathLabel, h("div", { class: "row" }, saveBtn, delBtn)), editor),
+      h("section", { class: "card pane p-preview" }, h("div", { class: "row" }, h("h2", { text: "المعاينة" }), reloadBtn), pvMsg, frame)));
+  setTab("code");
+  queueMicrotask(async () => {
+    try { await loadFiles(); if (state.files.some((f) => f.path === "index.html")) await openFile("index.html"); await refreshPreview(); }
+    catch (err) { showMsg(msg, err.message); }
+  });
+  return shell("projects", root);
+}
+
+// ---------- teams screen (live via SSE, polling fallback) ----------
+let teamsStream = null;
+function stopTeamsStream() { if (teamsStream) { teamsStream.stop(); teamsStream = null; } }
+
+const STATE_LABEL = { idle: "فاضي", working: "شغّال", done: "خلّص", failed: "فشل" };
+
+async function teamsPage() {
+  const list = h("div", { class: "grid" }, h("p", {}, h("span", { class: "spin" }), " جاري التحميل..."));
+  const live = h("span", { class: "badge", text: "..." });
+  const box = msgBox();
+  const render = (teams) => {
+    const anyActivity = teams.some((t) => t.agents.some((a) => a.state !== "idle"));
+    list.replaceChildren(...[
+      !anyActivity && h("div", { class: "msg ok", text: "مفيش مهام شغالة دلوقتي. الوكلاء هيبدأوا يشتغلوا لما مرحلة الـ AI تتفعل، وهتشوف حالتهم هنا لحظة بلحظة." }),
+      teams.map((t) => h("section", { class: "card" }, h("h2", { text: t.name }),
+        h("div", { class: "list" }, t.agents.map((a) => h("div", { class: "item agent " + a.state },
+          h("div", { class: "t" }, h("strong", { text: a.role }), h("span", { class: "small muted", dir: "ltr", text: a.name }),
+            h("span", { class: "small", text: a.task || (a.state === "idle" ? "مفيش مهمة" : "") })),
+          h("span", { class: "badge st-" + a.state, text: STATE_LABEL[a.state] }))))))].flat().filter(Boolean));
+  };
+  const form = h("form", { class: "row", onsubmit: async (e) => {
+    e.preventDefault();
+    try { const r = await api("POST", "/api/teams", { name: nameIn.value }); nameIn.value = ""; box.className = ""; render(r.teams); }
+    catch (err) { showMsg(box, err.message); }
+  } });
+  const nameIn = h("input", { name: "name", maxlength: "40", required: true, placeholder: "اسم فريق جديد" });
+  form.append(nameIn, h("button", { type: "submit", text: "إضافة فريق" }));
+
+  const page = shell("teams", h("div", { class: "row" }, h("h1", { text: "الفرق" }), live), list,
+    h("section", { class: "card" }, h("h2", { text: "فريق جديد" }), form, box));
+  // live stream with polling fallback
+  let es = null, timer = null, stopped = false;
+  const setLive = (ok) => { live.textContent = ok ? "مباشر" : "بيعيد الاتصال..."; live.className = "badge" + (ok ? " pro" : ""); };
+  const poll = async () => { try { render((await api("GET", "/api/teams")).teams); setLive(false); } catch { /* retry */ } };
+  const connect = () => {
+    if (stopped) return;
+    es = new EventSource("/api/teams/stream");
+    es.addEventListener("teams", (e) => { setLive(true); render(JSON.parse(e.data)); });
+    es.onerror = () => { setLive(false); if (es.readyState === 2 && !timer) timer = setInterval(poll, 3000); };
+  };
+  stopTeamsStream();
+  teamsStream = { stop() { stopped = true; if (es) es.close(); if (timer) clearInterval(timer); } };
+  try { render((await api("GET", "/api/teams")).teams); } catch (err) { list.replaceChildren(h("div", { class: "msg err", text: err.message })); }
+  connect();
+  return page;
+}
+
 // ---------- router ----------
 async function render() {
   const path = location.pathname;
@@ -210,6 +376,10 @@ async function render() {
     return app.replaceChildren(authPage(path === "/register" ? "register" : "login"));
   }
   if (isAuthPath) return go("/");
+  stopTeamsStream(); wideNext = false;
+  const wp = /^\/projects\/([0-9a-f-]{36})$/.exec(path);
+  if (wp) return app.replaceChildren(await workspacePage(wp[1]));
+  if (path === "/teams") return app.replaceChildren(await teamsPage());
   if (path === "/projects") return app.replaceChildren(await projectsPage());
   if (path === "/") return app.replaceChildren(await dashboardPage());
   app.replaceChildren(shell("", h("div", { class: "empty" }, h("h1", { text: "الصفحة مش موجودة" }), h("a", { href: "/", "data-link": true, text: "ارجع للوحة التحكم" }))));

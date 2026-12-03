@@ -12,6 +12,7 @@ const db = openSqlite(config.dbPath);
 const applied = await migrate(db);
 if (applied.length) console.log("migrations applied:", applied.join(", "));
 
+mkdirSync(config.projectsDir, { recursive: true });
 const server = createServer(createApp({ db, config }));
 server.listen(config.port, config.host, () => {
   console.log(`CodeMind AI listening on http://${config.host}:${config.port}`);

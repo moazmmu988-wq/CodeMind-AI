@@ -13,6 +13,11 @@ src/server/
 scripts/set-plan.ts
 ```
 
+Phase 2 additions: `adapters/files.ts` (FileStore port + fs adapter), `services/{files,paths,zip,teams}.ts`, `http/util.ts`. Project file contents live on disk, the index (path, size, hash, language) in `project_files`. The preview is served from `/p/<token>/` with a sandbox CSP; the token is a hashed, 1-hour capability.
+
+```
+```
+
 Dependency rule: `http -> services -> adapters/db.ts (interface)`. Services never import `node:sqlite`.
 
 ## Portability to Cloudflare

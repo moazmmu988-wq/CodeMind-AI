@@ -1,5 +1,8 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { openSqlite } from "../src/server/adapters/sqlite.ts";
 import type { Db } from "../src/server/adapters/db.ts";
 import { loadConfig } from "../src/server/config.ts";
@@ -7,21 +10,23 @@ import { migrate } from "../src/server/db/migrate.ts";
 import { createApp } from "../src/server/http/app.ts";
 
 export interface TestApp {
-  db: Db; base: string; server: Server; now: Date;
+  db: Db; dir: string; base: string; server: Server; now: Date;
   setNow(iso: string): void; close(): Promise<void>;
   client(): Client;
 }
 export interface Client {
   cookie: string | null;
   call(method: string, path: string, body?: unknown, headers?: Record<string, string>):
-    Promise<{ status: number; json: any; headers: Headers }>;
+    Promise<{ status: number; json: any; headers: Headers; text: string }>;
+  raw(method: string, path: string, body: Buffer, contentType: string): Promise<{ status: number; json: any }>;
 }
 
 export async function startApp(startIso = "2026-12-03T10:00:00.000Z", env: Record<string, string> = {}): Promise<TestApp> {
   const db = openSqlite(":memory:");
   await migrate(db);
   const state = { now: new Date(startIso) };
-  const config = loadConfig({ PORT: "0", DB_PATH: ":memory:", REGISTER_LIMIT_PER_HOUR: "1000", ...env });
+  const dir = mkdtempSync(join(tmpdir(), "cm-test-"));
+  const config = loadConfig({ PORT: "0", DB_PATH: ":memory:", REGISTER_LIMIT_PER_HOUR: "1000", PROJECTS_DIR: dir, SSE_INTERVAL_MS: "100", ...env });
   const server = createServer(createApp({ db, config, clock: () => state.now }));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -29,7 +34,8 @@ export async function startApp(startIso = "2026-12-03T10:00:00.000Z", env: Recor
     db, base, server,
     get now() { return state.now; },
     setNow(iso) { state.now = new Date(iso); },
-    close: () => new Promise((r) => { server.close(() => { db.close(); r(); }); server.closeAllConnections(); }),
+    dir,
+    close: () => new Promise((r) => { server.close(() => { db.close(); rmSync(dir, { recursive: true, force: true }); r(); }); server.closeAllConnections(); }),
     client() {
       const c: Client = {
         cookie: null,
@@ -49,10 +55,17 @@ export async function startApp(startIso = "2026-12-03T10:00:00.000Z", env: Recor
             const pair = sc.split(";")[0];
             c.cookie = pair.endsWith("=") ? null : pair;
           }
-          const text = await res.text();
+          const buf = Buffer.from(await res.arrayBuffer());
+          const text = buf.toString("utf8");
           let json: any = null;
           try { json = JSON.parse(text); } catch { /* non-JSON */ }
-          return { status: res.status, json, headers: res.headers };
+          return { status: res.status, json, headers: res.headers, text };
+        },
+        async raw(method, path, body, contentType) {
+          const res = await fetch(base + path, { method, body: new Uint8Array(body), headers: {
+            "X-Requested-With": "codemind", "Content-Type": contentType, ...(c.cookie ? { Cookie: c.cookie } : {}) } });
+          const t = await res.text(); let json: any = null; try { json = JSON.parse(t); } catch { /* */ }
+          return { status: res.status, json };
         },
       };
       return c;

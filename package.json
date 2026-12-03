@@ -1,9 +1,9 @@
 {
   "name": "codemind-ai",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "CodeMind AI - Phase 1 foundation (local-first, zero runtime dependencies)",
+  "description": "CodeMind AI - Phase 2: files, preview, teams (local-first, zero runtime dependencies)",
   "engines": {
     "node": ">=22.18"
   },

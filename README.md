@@ -1,7 +1,7 @@
 # CodeMind AI
 
-AI software engineering platform. **Phase 1 (foundation)**: accounts, sessions, daily project quota, dashboard.
-Later phases (ZIP upload, AI providers, agents, memory, GitHub) are not built yet; see CHANGELOG.md.
+AI software engineering platform. **Phase 1**: accounts, sessions, daily project quota, dashboard. **Phase 2**: project files (tree + editor), safe ZIP upload, sandboxed live preview, teams screen.
+Not built yet: AI providers, agent execution, memory, GitHub (see CHANGELOG.md). The teams screen shows real agent state from the database, and no agent runs until the AI phase exists, so every agent shows "idle".
 
 Local-first: one Node.js process serves the web UI and the JSON API on the same port (default 8788), SQLite file for storage, **zero npm runtime dependencies**.
 
@@ -32,7 +32,7 @@ node scripts/set-plan.ts you@example.com free
 
 ```sh
 npm install      # dev tools only (typescript, @types/node); not needed to run or test
-npm test         # node:test, 33 tests
+npm test         # node:test, 56 tests
 npm run typecheck
 ```
 

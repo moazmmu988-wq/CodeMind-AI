@@ -9,3 +9,5 @@
 | SESSION_TTL_SECONDS | 604800 | session lifetime |
 | REGISTER_LIMIT_PER_HOUR | 10 | registrations per IP per hour |
 | PUBLIC_DIR | ./public | static files |
+| PROJECTS_DIR | next to DB_PATH, `projects/` | where project files are stored |
+| SSE_INTERVAL_MS | 2000 | how often the teams stream checks for changes |

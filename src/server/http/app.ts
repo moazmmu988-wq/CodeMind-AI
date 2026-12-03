@@ -1,4 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { COOKIE, MIME, SECURITY_HEADERS, checkOrigin, parseCookies, readJson, readRaw, send } from "./util.ts";
+import type { FileStore } from "../adapters/files.ts";
+import { fsFileStore } from "../adapters/files.ts";
+import * as files from "../services/files.ts";
+import { LIMITS, checkPath, extOf, isTextPath, mustPath } from "../services/paths.ts";
+import * as teams from "../services/teams.ts";
 import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
@@ -8,74 +14,14 @@ import { HttpError } from "../errors.ts";
 import * as auth from "../services/auth.ts";
 import type { UserRow } from "../services/auth.ts";
 import * as quota from "../services/quota.ts";
+import { audit } from "../services/audit.ts";
 
-export interface AppDeps { db: Db; config: Config; clock?: () => Date }
-
-const COOKIE = "cm_session";
-const MAX_BODY = 16 * 1024;
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-  ".svg": "image/svg+xml", ".json": "application/json; charset=utf-8", ".png": "image/png", ".ico": "image/x-icon",
-};
-const SECURITY_HEADERS: Record<string, string> = {
-  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-  "X-Content-Type-Options": "nosniff",
-  "X-Frame-Options": "DENY",
-  "Referrer-Policy": "no-referrer",
-  "Cache-Control": "no-store",
-};
-
-function send(res: ServerResponse, status: number, body: unknown, extra: Record<string, string | string[]> = {}) {
-  const data = JSON.stringify(body);
-  res.writeHead(status, { ...SECURITY_HEADERS, "Content-Type": "application/json; charset=utf-8", ...extra });
-  res.end(data);
-}
-
-function parseCookies(h: string | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const part of (h ?? "").split(";")) {
-    const i = part.indexOf("=");
-    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
-  }
-  return out;
-}
-
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const c of req) {
-    size += (c as Buffer).length;
-    if (size > MAX_BODY) throw new HttpError(413, "too_large", "الطلب كبير جداً");
-    chunks.push(c as Buffer);
-  }
-  if (size === 0) return {};
-  const ct = req.headers["content-type"] ?? "";
-  if (!ct.toLowerCase().startsWith("application/json"))
-    throw new HttpError(415, "unsupported_media_type", "لازم JSON");
-  try {
-    const v = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    if (v === null || typeof v !== "object" || Array.isArray(v)) throw new Error("not object");
-    return v as Record<string, unknown>;
-  } catch {
-    throw new HttpError(400, "invalid_json", "الطلب مش JSON صحيح");
-  }
-}
-
-/** CSRF / origin validation for state-changing requests. */
-function checkOrigin(req: IncomingMessage) {
-  const origin = req.headers.origin;
-  if (origin) {
-    let host: string;
-    try { host = new URL(origin).host; } catch { throw new HttpError(403, "bad_origin", "مصدر الطلب مش مسموح"); }
-    if (host !== req.headers.host) throw new HttpError(403, "bad_origin", "مصدر الطلب مش مسموح");
-  } else if (req.headers["x-requested-with"] !== "codemind") {
-    throw new HttpError(403, "bad_origin", "مصدر الطلب مش مسموح");
-  }
-}
+export interface AppDeps { db: Db; config: Config; clock?: () => Date; files?: FileStore }
 
 export function createApp(deps: AppDeps) {
   const { db, config } = deps;
   const clock = deps.clock ?? (() => new Date());
+  const store = deps.files ?? fsFileStore(config.projectsDir);
 
   const cookieHeader = (token: string, expires: Date | null) =>
     `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict${config.cookieSecure ? "; Secure" : ""}` +
@@ -123,6 +69,10 @@ export function createApp(deps: AppDeps) {
       }
       if (method === "POST") {
         const r = await quota.createProject(db, user.id, await readJson(req), now);
+        // Starter files make the preview show something real from the first second.
+        await files.putFile(db, store, r.project.id, "index.html", Buffer.from(files.starterIndex(r.project.name)), now);
+        await files.putFile(db, store, r.project.id, "style.css", Buffer.from(files.STARTER_CSS), now);
+        await files.putFile(db, store, r.project.id, "app.js", Buffer.from(files.STARTER_JS), now);
         return send(res, 201, r);
       }
     }
@@ -131,10 +81,106 @@ export function createApp(deps: AppDeps) {
       if (method === "GET") return send(res, 200, { project: await quota.getProject(db, user.id, m[1]) });
       if (method === "DELETE") {
         await quota.deleteProject(db, user.id, m[1], now);
+        await store.removeProject(m[1]);
         return send(res, 200, { ok: true, quota: await quota.getQuota(db, user.id, now) });
       }
     }
+
+    const pm = /^\/api\/projects\/([0-9a-f-]{36})\/(files|upload|preview)$/.exec(path);
+    if (pm) {
+      const project = await quota.getProject(db, user.id, pm[1]); // 404 for other users' projects
+      const url = new URL(req.url ?? "/", "http://x");
+      const qpath = url.searchParams.get("path");
+      if (pm[2] === "files") {
+        if (method === "GET" && qpath === null) return send(res, 200, { files: await files.listFiles(db, project.id) });
+        if (method === "GET") {
+          const { row, data } = await files.readProjectFile(db, store, project.id, qpath);
+          if (!isTextPath(row.path)) return send(res, 200, { path: row.path, binary: true, size: row.file_size });
+          return send(res, 200, { path: row.path, binary: false, size: row.file_size, content: data.toString("utf8") });
+        }
+        if (method === "PUT") {
+          const body = await readJson(req, LIMITS.maxFileBytes * 2);
+          if (typeof body.content !== "string") throw new HttpError(400, "invalid_content", "المحتوى لازم يكون نص");
+          const wpath = mustPath(body.path);
+          if (!isTextPath(wpath)) throw new HttpError(400, "unsupported_type", "تعديل النصوص بس (الصور بترفع بـ ZIP)");
+          return send(res, 200, await files.putFile(db, store, project.id, wpath, Buffer.from(body.content, "utf8"), now));
+        }
+        if (method === "DELETE") {
+          await files.deleteProjectFile(db, store, project.id, qpath, now);
+          return send(res, 200, { ok: true });
+        }
+      }
+      if (pm[2] === "upload" && method === "POST") {
+        const ct = (req.headers["content-type"] ?? "").toLowerCase();
+        if (!ct.startsWith("application/zip") && !ct.startsWith("application/octet-stream"))
+          throw new HttpError(415, "unsupported_media_type", "ارفع ملف ZIP");
+        const out = await files.importZip(db, store, project.id, await readRaw(req, LIMITS.maxZipBytes), now);
+        await audit(db, now, user.id, "project.upload_zip", { type: "project", id: project.id },
+          { added: out.added.length, skipped: out.skipped.length });
+        return send(res, 200, out);
+      }
+      if (pm[2] === "preview" && method === "POST") {
+        const { token, expiresAt } = await files.createPreviewToken(db, project.id, user.id, now);
+        return send(res, 200, { url: `/p/${token}/`, expiresAt: expiresAt.toISOString() });
+      }
+    }
+
+    if (path === "/api/teams") {
+      if (method === "GET") return send(res, 200, { teams: await teams.listTeams(db, user.id, now) });
+      if (method === "POST") {
+        await teams.addTeam(db, user.id, (await readJson(req)).name, now);
+        return send(res, 201, { teams: await teams.listTeams(db, user.id, now) });
+      }
+    }
+    if (method === "GET" && path === "/api/teams/stream") {
+      res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive" });
+      let last = "", closed = false, beats = 0;
+      const tick = async () => {
+        if (closed) return;
+        try {
+          // Re-validate the session every tick so logout ends the stream.
+          if (!(await auth.authenticate(db, token, clock()))) { res.end(); closed = true; return; }
+          const json = JSON.stringify(await teams.listTeams(db, user.id, clock()));
+          if (json !== last) { last = json; res.write(`event: teams\ndata: ${json}\n\n`); beats = 0; }
+          else if (++beats * config.sseIntervalMs >= 15000) { res.write(": keepalive\n\n"); beats = 0; }
+        } catch (e) { console.error("sse error:", e); }
+      };
+      await tick();
+      const iv = setInterval(tick, config.sseIntervalMs);
+      req.on("close", () => { closed = true; clearInterval(iv); });
+      return;
+    }
     throw new HttpError(404, "not_found", "مش موجود");
+  }
+
+  async function servePreview(req: IncomingMessage, res: ServerResponse, path: string, now: Date) {
+    if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "method_not_allowed", "غير مسموح");
+    const m = /^\/p\/([A-Za-z0-9_-]{20,64})(\/.*)?$/.exec(path);
+    if (!m) throw new HttpError(404, "not_found", "مش موجود");
+    const projectId = await files.resolvePreviewToken(db, m[1], now);
+    if (!projectId) throw new HttpError(404, "not_found", "المعاينة انتهت، افتحها تاني");
+    let rel: string;
+    try { rel = decodeURIComponent((m[2] ?? "/").slice(1)); } catch { throw new HttpError(400, "bad_path", "مسار غلط"); }
+    if (rel === "" || rel.endsWith("/")) rel += "index.html";
+    const ck = checkPath(rel);
+    if (!ck.ok) throw new HttpError(404, "not_found", "مش موجود");
+    const row = await db.get<{ path: string }>("SELECT path FROM project_files WHERE project_id = ? AND path = ?", [projectId, ck.path]);
+    const data = row ? await store.read(projectId, ck.path) : null;
+    if (!data) throw new HttpError(404, "not_found", "الملف مش موجود");
+    const ext = extOf(ck.path);
+    const types: Record<string, string> = { html: "text/html; charset=utf-8", htm: "text/html; charset=utf-8", css: "text/css; charset=utf-8",
+      js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8", json: "application/json; charset=utf-8",
+      svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
+      ico: "image/x-icon", woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", mp3: "audio/mpeg", ogg: "audio/ogg", wav: "audio/wav",
+      txt: "text/plain; charset=utf-8", md: "text/plain; charset=utf-8", xml: "application/xml; charset=utf-8", csv: "text/plain; charset=utf-8",
+      webmanifest: "application/manifest+json" };
+    res.writeHead(200, {
+      // Opaque origin (no allow-same-origin): the previewed code cannot touch the app's cookies, storage or API.
+      "Content-Security-Policy": "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self'; frame-ancestors 'self'",
+      "X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
+      "Content-Type": types[ext] ?? "application/octet-stream",
+    });
+    res.end(req.method === "HEAD" ? undefined : data);
   }
 
   async function serveStatic(req: IncomingMessage, res: ServerResponse, path: string) {
@@ -161,6 +207,7 @@ export function createApp(deps: AppDeps) {
     try {
       const path = (req.url ?? "/").split("?")[0];
       if (path.startsWith("/api/")) await api(req, res, path, clock());
+      else if (path.startsWith("/p/")) await servePreview(req, res, path, clock());
       else await serveStatic(req, res, path);
     } catch (e) {
       if (e instanceof HttpError) return send(res, e.status, { error: { code: e.code, message: e.message } });

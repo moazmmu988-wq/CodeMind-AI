@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export interface Config {
@@ -8,6 +10,8 @@ export interface Config {
   cookieSecure: boolean;
   sessionTtlSeconds: number;
   registerLimitPerHour: number;
+  projectsDir: string;
+  sseIntervalMs: number;
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -22,5 +26,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     cookieSecure: env.COOKIE_SECURE === "true",
     sessionTtlSeconds: Number(env.SESSION_TTL_SECONDS ?? 7 * 24 * 3600),
     registerLimitPerHour: Number(env.REGISTER_LIMIT_PER_HOUR ?? 10),
+    projectsDir: env.PROJECTS_DIR ?? (env.DB_PATH === ":memory:" ? join(tmpdir(), "codemind-mem-projects") : join(dirname(env.DB_PATH ?? "data/codemind.db"), "projects")),
+    sseIntervalMs: Number(env.SSE_INTERVAL_MS ?? 2000),
   };
 }

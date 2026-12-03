@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 - Phase 2: files, preview, teams
+Added: per-project file storage on disk (`data/projects/<id>/`, indexed in `project_files`), file tree + text editor, new-file/delete, starter files for new projects; safe ZIP import (custom reader, no dependencies: path traversal / absolute / secrets / symlinks / encrypted / bad types skipped and reported, size and entry limits, CRC and size verified, deflate bomb bounded); sandboxed live preview (capability URL `/p/<token>/`, 1 hour, iframe without allow-same-origin, strict CSP); teams screen (default team with the 6 spec roles, create named teams, agent state read from `agent_runs`/`ai_tasks`, live updates via SSE with polling fallback); migration 0002; http util split.
+Not included: any AI call, any agent execution (states are real but nothing writes them yet outside tests).
+
 ## 0.1.0 - Phase 1 foundation
 Added: local-first Node server (zero runtime deps) + SQLite with migrations (all spec section 23 tables); direct registration/login (no verification) with scrypt, server-side sessions, rotation, logout, rate limits, CSRF check, audit log; daily project quota (Free 2 / Pro 7, UTC, transactional, delete does not refund); manual plan switch script; RTL Arabic dashboard and projects pages; automated tests; docs.
 

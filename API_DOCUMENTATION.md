@@ -16,3 +16,18 @@ JSON over HTTP, same origin as the UI. Session cookie `cm_session` (HttpOnly, Sa
 | DELETE | /api/projects/:id | yes | does not refund quota |
 
 Quota error message (exact): `وصلت حد إنشاء المشاريع النهاردة، بيتجدد بكرة`.
+
+## Phase 2
+| Method | Path | Notes |
+|---|---|---|
+| GET | /api/projects/:id/files | list `{path,size,language}` |
+| GET | /api/projects/:id/files?path=P | `{content}` for text, `{binary:true}` for images/fonts |
+| PUT | /api/projects/:id/files | `{path,content}` text files only, max 512KB, project max 5MB / 300 files |
+| DELETE | /api/projects/:id/files?path=P | |
+| POST | /api/projects/:id/upload | body = raw ZIP (`Content-Type: application/zip`, max 5MB) -> `{added[], skipped[{path,reason}]}` |
+| POST | /api/projects/:id/preview | -> `{url:"/p/<token>/", expiresAt}`; GET that URL needs no cookie, valid 1 hour |
+| GET | /api/teams | `{teams:[{id,name,agents:[{name,role,state,task,since}]}]}` state: idle/working/done/failed |
+| POST | /api/teams | `{name}` (max 5 teams) |
+| GET | /api/teams/stream | Server-Sent Events, event `teams` with the same payload, sent on change |
+
+Allowed file types: html htm css js mjs json txt md svg xml ts tsx jsx csv webmanifest (editable); png jpg jpeg gif webp ico woff woff2 ttf mp3 ogg wav (upload only). Rejected: `.env`, keys (`*.pem`, `id_rsa`...), `.git/`, `node_modules/`, `..`, absolute and backslash paths.
