@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 export interface Config {
   port: number;
   host: string;
@@ -16,7 +18,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     // Loopback by default: nothing is exposed to the network unless HOST is set explicitly.
     host: env.HOST ?? "127.0.0.1",
     dbPath: env.DB_PATH ?? "data/codemind.db",
-    publicDir: env.PUBLIC_DIR ?? new URL("../../public", import.meta.url).pathname,
+    publicDir: env.PUBLIC_DIR ?? fileURLToPath(new URL("../../public", import.meta.url)),
     cookieSecure: env.COOKIE_SECURE === "true",
     sessionTtlSeconds: Number(env.SESSION_TTL_SECONDS ?? 7 * 24 * 3600),
     registerLimitPerHour: Number(env.REGISTER_LIMIT_PER_HOUR ?? 10),
