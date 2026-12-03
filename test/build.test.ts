@@ -78,7 +78,10 @@ class Scripted implements Provider {
   name = "gemini"; calls: { system: string; prompt: string }[] = [];
   private fn: (req: GenerateRequest, n: number) => string | ProviderError;
   constructor(fn: (req: GenerateRequest, n: number) => string | ProviderError) { this.fn = fn; }
+  checkCalls: string[] = [];
+  checkText: (req: GenerateRequest) => string = () => "";
   async generate(_k: string, req: GenerateRequest): Promise<GenerateResult> {
+    if ((req.system ?? "").includes("independent verifier")) { this.checkCalls.push(req.prompt); return { text: this.checkText(req), inputTokens: 1, outputTokens: 1 }; }
     this.calls.push({ system: req.system ?? "", prompt: req.prompt });
     const r = this.fn(req, this.calls.length);
     if (r instanceof ProviderError) throw r;
@@ -234,9 +237,9 @@ describe("fixer honesty guards", () => {
 
 describe("adaptive decomposition", () => {
   test("phase budget grows with request size; call cap scales and is bounded", async () => {
-    const { phaseBudget, callCapFor } = await import("../src/server/ai/build.ts");
+    const { phaseBudget, callCapFor, minPhases } = await import("../src/server/ai/build.ts");
     assert.equal(phaseBudget(300), 4); assert.equal(phaseBudget(3000), 8); assert.equal(phaseBudget(20000), 12);
-    assert.equal(callCapFor(3), 12); assert.equal(callCapFor(12), 39); assert.ok(callCapFor(100) <= 70);
+    assert.equal(callCapFor(3), 18); assert.equal(callCapFor(12), 54); assert.equal(minPhases(300), 2); assert.equal(minPhases(7000), 8); assert.ok(callCapFor(100) <= 90);
   });
   test("planner asks for integration last and receives the size budget; a conflict in the request stops before building", async () => {
     const seen: string[] = [];
@@ -249,5 +252,47 @@ describe("adaptive decomposition", () => {
       assert.equal(prov.calls.length, 1);
       assert.match(seen[0], /at most 4/); assert.match(seen[0], /LAST phase must be an integration/);
     } finally { await app.close(); }
+  });
+});
+
+describe("independent checks, protected files, big-project selection", () => {
+  test("a behaviour check written from the request is stored, protected from the builder, and run", async () => {
+    const prov = new Scripted((req) => {
+      if (req.system!.includes("Team Leader")) return JSON.stringify({ phases: [{ title: "lib", goal: "calc", interface: "calc.js exports add(a,b)", verify: [] }, { title: "more", goal: "x", verify: [] }] });
+      // the builder tries to overwrite the protected check, and writes a wrong implementation first
+      const attempt = /ATTEMPT (\d)/.exec(req.prompt)![1];
+      if (/CURRENT PHASE 1/.test(req.prompt)) return block("calc.js", attempt === "1" ? "exports.add = (a, b) => a - b;" : "exports.add = (a, b) => a + b;") + block("checks/01.check.js", "process.exit(0)");
+      return block("more.js", "module.exports = 1;");
+    });
+    prov.checkText = (r) => /PHASE 1/.test(r.prompt) ? block("checks/01.check.js", "const t = require('node:test'); const a = require('node:assert'); t('add', () => a.equal(require('../calc.js').add(2, 3), 5));") : "";
+    const { app, c, pid } = await buildSetup(prov);
+    try {
+      const r = await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: "ابني calc" }); await app.ai.tasks.idle();
+      const t = (await c.call("GET", "/api/ai/tasks/" + r.json.id)).json;
+      assert.deepEqual(t.phases.map((p: any) => [p.status, p.attempts]), [["done", 2], ["done", 1]]);
+      assert.ok(t.phases[0].attemptsLog[0].skipped.some((x: any) => x.reason === "protected_check"));
+      assert.ok(t.phases[0].attemptsLog[0].checks.some((k: any) => k.name.startsWith("tests") && !k.ok));
+      assert.match(t.task.result, /مفيش فحص سلوك مستقل|من غير فحص سلوك مستقل/); // phase 2 had no check
+      assert.match(t.task.result, /اختبارات المشروع نفسها قليلة/);
+      assert.ok(prov.calls.some((x) => x.prompt.includes("INTERFACE (binding contract")));
+    } finally { await app.close(); }
+  });
+  test("too-coarse plans are sent back once, and the report says so when the model insists", async () => {
+    const long = "ابني نظام ".repeat(400); // > 3000 chars -> min 6
+    const plan = JSON.stringify({ phases: [{ title: "a", goal: "b", verify: [] }, { title: "c", goal: "d", verify: [] }] });
+    const prov = new Scripted((req) => req.system!.includes("Team Leader") ? plan : block("x.js", "module.exports=1;"));
+    const { app, c, pid } = await buildSetup(prov);
+    try {
+      const r = await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: long }); await app.ai.tasks.idle();
+      const t = (await c.call("GET", "/api/ai/tasks/" + r.json.id)).json;
+      assert.equal(prov.calls.filter((x) => x.system.includes("Team Leader")).length >= 2, true);
+      assert.match(t.task.result, /مراحل بس رغم طلب تقسيم أدق/);
+    } finally { await app.close(); }
+  });
+  test("repo map lists paths and top-level names (used for model-based file selection on big projects)", async () => {
+    const { repoMap, ownTestCases } = await import("../src/server/ai/build.ts");
+    const m = repoMap([F("lib/a.js", "function parse(){}\nexports.run = 1;"), F("b.txt", "hi")]);
+    assert.match(m, /lib\/a\.js .*parse/); assert.match(m, /b\.txt/);
+    assert.equal(ownTestCases([F("x.test.js", "test('a',()=>{}); it('b',()=>{})"), F("checks/01.check.js", "test('c',()=>{})")]), 2);
   });
 });
