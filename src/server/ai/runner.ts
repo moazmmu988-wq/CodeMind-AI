@@ -23,7 +23,13 @@ export interface RunFile { path: string; data: Buffer }
 const TAIL = 1800;
 const tail = (s: string) => (s.length > TAIL ? "…" + s.slice(-TAIL) : s).trim();
 
-export function sanitizeSpecs(raw: unknown): CheckSpec[] {
+/** An expected text is kept only if it is language-neutral: it has a digit, or the user's own request contains it. A planner-invented word ("Sum") would make a correct Arabic label fail. */
+function keepText(v: unknown, request: string): string | undefined {
+  if (typeof v !== "string" || !v.trim()) return undefined;
+  const t = v.slice(0, 200);
+  return /\d/.test(t) || request.includes(t) ? t : undefined;
+}
+export function sanitizeSpecs(raw: unknown, request = ""): CheckSpec[] {
   const out: CheckSpec[] = [];
   if (!Array.isArray(raw)) return out;
   const okPath = (p: unknown): p is string => typeof p === "string" && checkPath(p).ok;
@@ -31,11 +37,11 @@ export function sanitizeSpecs(raw: unknown): CheckSpec[] {
     if (!r || typeof r !== "object") continue;
     const o = r as Record<string, unknown>;
     if (o.type === "run" && okPath(o.file) && /\.(m?js)$/.test(o.file))
-      out.push({ type: "run", file: o.file, expect: typeof o.expect === "string" ? o.expect.slice(0, 200) : undefined });
+      out.push({ type: "run", file: o.file, expect: keepText(o.expect, request) });
     else if (o.type === "tests") out.push({ type: "tests", files: Array.isArray(o.files) ? o.files.filter(okPath).slice(0, 10) as string[] : undefined });
     else if (o.type === "http" && okPath(o.entry) && /\.(m?js)$/.test(o.entry))
       out.push({ type: "http", entry: o.entry, path: typeof o.path === "string" && /^\/[\w./-]*$/.test(o.path) ? o.path : "/",
-        status: Number.isInteger(o.status) ? Number(o.status) : 200, contains: typeof o.contains === "string" ? o.contains.slice(0, 200) : undefined });
+        status: Number.isInteger(o.status) ? Number(o.status) : 200, contains: keepText(o.contains, request) });
   }
   return out;
 }

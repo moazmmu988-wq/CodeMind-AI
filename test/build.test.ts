@@ -191,3 +191,43 @@ describe("autonomous phased build", () => {
     } finally { await app.close(); }
   });
 });
+
+describe("fixer honesty guards", () => {
+  test("anti-cheat flags special-casing of test inputs, not general code", async () => {
+    const { detectSpecialCasing } = await import("../src/server/ai/cheat.ts");
+    const test = F("math.test.js", "assert.equal(add(2,2),5); assert.equal(add(1,1),2); assert.equal(add(7,8),15)");
+    assert.equal(detectSpecialCasing([test, F("math.js", "function add(a,b){ if (a === 2 && b === 2) { return 5; } return a+b; }")]).length, 1);
+    assert.equal(detectSpecialCasing([test, F("m.js", "const add = (a,b) => (a === 7 ? 15 : a+b);")]).length, 1);
+    assert.equal(detectSpecialCasing([test, F("math.js", "function add(a,b){ return a+b; }")]).length, 0);
+    assert.equal(detectSpecialCasing([test, F("f.js", "function f(n){ if (n === 0) return 1; return n*f(n-1); }")]).length, 0);
+  });
+  test("expect text must be language-neutral: an invented English label is dropped, digits and request words are kept", () => {
+    const s = sanitizeSpecs([{ type: "run", file: "a.js", expect: "Sum" }, { type: "run", file: "b.js", expect: "Total: 15" }, { type: "run", file: "c.js", expect: "hello" }], "print hello");
+    assert.deepEqual(s.map((x: any) => x.expect), [undefined, "Total: 15", "hello"]);
+  });
+  test("a no-op attempt (identical files) fails even if nothing else is wrong", async () => {
+    const same = block("a.js", "console.log(1)");
+    const prov = new Scripted((req) => req.system!.includes("Team Leader") ? JSON.stringify({ phases: [{ title: "x", goal: "y", verify: [] }, { title: "z", goal: "w", verify: [] }] }) : same);
+    const { app, c, pid } = await buildSetup(prov);
+    try {
+      const r = await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: "ابني" }); await app.ai.tasks.idle();
+      const t = (await c.call("GET", "/api/ai/tasks/" + r.json.id)).json;
+      // phase 1 writes a.js (new or same), phase 2 writes identical content again -> no-op -> failed
+      assert.equal(t.phases[1].status, "failed");
+      assert.ok(t.phases[1].attemptsLog.every((a: any) => a.checks.some((k: any) => k.name === "no-op" && !k.ok)));
+    } finally { await app.close(); }
+  });
+  test("a cheating attempt is sent back as a failure with the real reason", async () => {
+    const prov = new Scripted((req) => {
+      if (req.system!.includes("Team Leader")) return JSON.stringify({ phases: [{ title: "x", goal: "y", verify: [] }, { title: "z", goal: "w", verify: [] }] });
+      return block("add.test.js", "assert.equal(add(2,2),5)") + "\n" + block("add.js", "exports.add=(a,b)=>{ if (a===2 && b===2) return 5; return a+b; }");
+    });
+    const { app, c, pid } = await buildSetup(prov);
+    try {
+      const r = await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: "ابني" }); await app.ai.tasks.idle();
+      const t = (await c.call("GET", "/api/ai/tasks/" + r.json.id)).json;
+      assert.equal(t.phases[0].status, "failed");
+      assert.ok(t.phases[0].attemptsLog[0].checks.some((k: any) => k.name === "anti-cheat" && !k.ok));
+    } finally { await app.close(); }
+  });
+});
