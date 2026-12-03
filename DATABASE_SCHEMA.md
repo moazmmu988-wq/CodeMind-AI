@@ -1,0 +1,10 @@
+# Database schema
+
+Source of truth: `src/server/db/migrations/0001_init.sql`. Applied automatically on start; tracked in `schema_migrations`.
+All tables from spec section 23 exist. Foreign keys are enforced (`PRAGMA foreign_keys=ON`).
+
+Used in Phase 1: `users`, `sessions`, `projects`, `daily_project_usage`, `audit_logs`, `rate_limits` (not in spec; added for rate limiting).
+Dormant (created, no code uses them): `email_verifications` (verification removed by product decision), `subscriptions` (billing deferred), `project_files`, `project_memories`, `ai_tasks`, `agent_runs`, `ai_provider_health`, `ai_usage`.
+
+Additions to the spec's `users`: `role` (user|admin), `plan` (free|pro), `plan_expires_at`.
+`sessions.session_hash` is the SHA-256 of the cookie token. `audit_logs.actor_id` has no FK so audit rows outlive users.

@@ -1,0 +1,20 @@
+{
+  "name": "codemind-ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CodeMind AI - Phase 1 foundation (local-first, zero runtime dependencies)",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test --test-reporter=spec test/*.test.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "set-plan": "node scripts/set-plan.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3"
+  }
+}
