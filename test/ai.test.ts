@@ -132,11 +132,19 @@ describe("Gemini adapter against a local HTTP server", () => {
   test("success: key goes in a header, never in the URL; text and usage parsed", async () => {
     await withServer(() => ({ status: 200, body: { candidates: [{ content: { parts: [{ text: "مرحبا" }, { text: "!" }] } }], usageMetadata: { promptTokenCount: 7, candidatesTokenCount: 3 } } }), async (base, seen) => {
       const r = await geminiProvider({ baseUrl: base }).generate(KEY_A, req);
-      assert.deepEqual(r, { text: "مرحبا!", inputTokens: 7, outputTokens: 3 });
+      assert.deepEqual(r, { text: "مرحبا!", inputTokens: 7, outputTokens: 3, thinkingTokens: 0 });
+      assert.equal(seen[0].body.generationConfig.thinkingConfig, undefined); // not sent unless asked
       assert.equal(seen[0].url, "/v1beta/models/gemini-test:generateContent");
       assert.equal(seen[0].headers["x-goog-api-key"], KEY_A);
       assert.equal(seen[0].body.systemInstruction.parts[0].text, "sys");
       assert.equal(seen[0].body.generationConfig.maxOutputTokens, 50);
+    });
+  });
+  test("thinking level goes into generationConfig.thinkingConfig.thinkingLevel; thought tokens are reported", async () => {
+    await withServer(() => ({ status: 200, body: { candidates: [{ content: { parts: [{ text: "x" }] } }], usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 2, thoughtsTokenCount: 565 } } }), async (base, seen) => {
+      const r = await geminiProvider({ baseUrl: base }).generate(KEY_A, { ...req, thinking: "high" });
+      assert.deepEqual(seen[0].body.generationConfig.thinkingConfig, { thinkingLevel: "high" });
+      assert.equal(r.thinkingTokens, 565);
     });
   });
   test("429 -> rate_limit with retryDelay; PerDay flagged daily", async () => {
@@ -433,6 +441,61 @@ describe("pinned model", () => {
       const res = (await c.call("GET", "/api/ai/tasks/" + r.json.id)).json.task.result as string;
       assert.match(res, /gemini-3\.5-flash-lite/); assert.match(res, /مفيش بديل تلقائي/);
       assert.equal(fake.calls.length, 1);
+    } finally { await app.close(); }
+  });
+});
+
+describe("thinking levels per task", () => {
+  test("build: plan/build/fix default to high; per-task override as one level or per step; invalid level refused", async () => {
+    const fake = new Fake(); fake.behave = () => ({ text: "not a plan", inputTokens: 1, outputTokens: 1, thinkingTokens: 700 });
+    const { app, c, pid } = await setup([KEY_A], fake, {});
+    try {
+      await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: "ابني موقع" }); await app.ai.tasks.idle();
+      assert.deepEqual([...new Set(fake.calls.map((x) => x.req.thinking))], ["high"]);
+      fake.calls.length = 0;
+      await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: "ابني موقع 2", thinking: "low" }); await app.ai.tasks.idle();
+      assert.deepEqual([...new Set(fake.calls.map((x) => x.req.thinking))], ["low"]);
+      fake.calls.length = 0;
+      await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: "ابني موقع 3", thinking: { plan: "medium" } }); await app.ai.tasks.idle();
+      assert.equal(fake.calls[0].req.thinking, "medium");
+      assert.equal((await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: "ابني", thinking: "xhigh" })).json.error.code, "invalid_thinking");
+      assert.equal((await c.call("POST", `/api/projects/${pid}/ai`, { kind: "review", request: "راجع", thinking: 5 })).json.error.code, "invalid_thinking");
+      const u = await app.db.all<any>("SELECT output_tokens FROM ai_usage LIMIT 1"); assert.equal(u[0].output_tokens, 701); // thinking counted as quota spend
+    } finally { await app.close(); }
+  });
+  test("non-build kinds: review/tests low, fix high, minimal output when asked", async () => {
+    const { app, c, fake, pid } = await setup([KEY_A], new Fake(), {});
+    try {
+      for (const k of ["review", "tests", "fix"]) { await c.call("POST", `/api/projects/${pid}/ai`, { kind: k, request: "طلب " + k }); await app.ai.tasks.idle(); }
+      assert.deepEqual(fake.calls.map((x) => x.req.thinking), ["low", "low", "high"]);
+    } finally { await app.close(); }
+  });
+});
+
+describe("transient 503", () => {
+  test("a 503 is retried on the same key a bounded number of times, then the task fails clearly", async () => {
+    const fake = new Fake(); let n = 0;
+    fake.behave = () => (++n < 3 ? new ProviderError("server", "high demand") : { text: REVIEW_TEXT, inputTokens: 1, outputTokens: 1 });
+    const { app, c, pid } = await setup([KEY_A, KEY_B], fake, {});
+    try {
+      const r = await c.call("POST", `/api/projects/${pid}/ai`, { kind: "review", request: "راجع" }); await app.ai.tasks.idle();
+      assert.equal((await c.call("GET", "/api/ai/tasks/" + r.json.id)).json.task.status, "done");
+      assert.equal(fake.calls.length, 3); assert.ok(fake.calls.every((x) => x.key === KEY_A));
+      fake.behave = () => new ProviderError("server", "high demand");
+      fake.calls.length = 0;
+      const r2 = await c.call("POST", `/api/projects/${pid}/ai`, { kind: "review", request: "راجع تاني مختلف" }); await app.ai.tasks.idle();
+      assert.equal(fake.calls.length, 3); // 1 try + 2 retries, then stop
+      assert.match((await c.call("GET", "/api/ai/tasks/" + r2.json.id)).json.task.result, /high demand/);
+    } finally { await app.close(); }
+  });
+  test("build aborted mid-phase leaves no phase stuck in 'building'", async () => {
+    const calls = { n: 0 };
+    const prov: Provider = { name: "gemini", async generate(_k, req) { calls.n++; if (req.system!.includes("Team Leader")) return { text: JSON.stringify({ phases: [{ title: "a", goal: "b", verify: [] }, { title: "c", goal: "d", verify: [] }] }), inputTokens: 1, outputTokens: 1 }; throw new ProviderError("server", "down"); } };
+    const { app, c, pid } = await setup([KEY_A], prov as Fake, {});
+    try {
+      const r = await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: "ابني موقع" }); await app.ai.tasks.idle();
+      const t = (await c.call("GET", "/api/ai/tasks/" + r.json.id)).json;
+      assert.deepEqual(t.phases.map((p: any) => p.status), ["failed", "skipped"]);
     } finally { await app.close(); }
   });
 });

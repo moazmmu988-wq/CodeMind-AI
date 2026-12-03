@@ -31,3 +31,6 @@ Quota error message (exact): `وصلت حد إنشاء المشاريع النه
 | GET | /api/teams/stream | Server-Sent Events, event `teams` with the same payload, sent on change |
 
 Allowed file types: html htm css js mjs json txt md svg xml ts tsx jsx csv webmanifest (editable); png jpg jpeg gif webp ico woff woff2 ttf mp3 ogg wav (upload only). Rejected: `.env`, keys (`*.pem`, `id_rsa`...), `.git/`, `node_modules/`, `..`, absolute and backslash paths.
+
+## AI (Phase 3)
+GET /api/settings/ai; POST /api/settings/ai/keys; DELETE /api/settings/ai/keys/:id; POST /api/settings/ai/probe (owner only). POST/GET /api/projects/:id/ai (`kind`, `request`, optional `thinking`); GET /api/ai/tasks/:id (includes phases). See AI.md.

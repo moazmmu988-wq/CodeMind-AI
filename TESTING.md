@@ -11,3 +11,6 @@ Real Chrome (puppeteer-core), manual script, not part of `npm test`: workspace w
 Earlier manual run (phase 1): real Chrome (puppeteer-core, 360px mobile viewport) walked register -> dashboard -> create 2 projects -> limit message -> XSS-looking name rendered as text -> logout -> login, with no horizontal overflow. Expected 401s from the initial session probe appear in the console.
 
 Not covered: OTP (removed), email delivery, billing, AI, ZIP, agents (not built), Termux itself, long-running load, a real security audit. The UI has no automated tests.
+
+## Phase 3
+Covers key pool/storage, Gemini adapter against a local server, engine with a fake provider, runner sandbox, phased builds with scripted fixes, 503 retry. Live Gemini was exercised manually only (small and 3-phase todo builds passed).

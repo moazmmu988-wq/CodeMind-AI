@@ -12,3 +12,6 @@ Known limits, stated plainly:
 - No CAPTCHA/bot protection beyond the per-IP limit. Behind a reverse proxy all users share the proxy IP; there is no trusted-proxy header handling yet.
 - Over plain HTTP on a LAN, traffic and cookies are unencrypted. Use HTTPS and set `COOKIE_SECURE=true` before exposing it.
 - No security review or penetration test has been done. Not production-ready.
+
+## Phase 3
+Keys only in `data/secrets.json` (600, gitignored), never logged, UI shows last 4. Runner sandbox: `node --permission` limited to a temp dir, stripped env, no child processes; network is NOT blocked. Browser behavior is not verified.

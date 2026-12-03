@@ -28,6 +28,8 @@ node scripts/set-plan.ts you@example.com pro 30     # expires after 30 days, the
 node scripts/set-plan.ts you@example.com free
 ```
 
+See AI.md for the AI features.
+
 ## Tests
 
 ```sh

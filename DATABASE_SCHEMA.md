@@ -11,3 +11,6 @@ Additions to the spec's `users`: `role` (user|admin), `plan` (free|pro), `plan_e
 
 ## Migration 0002 (Phase 2)
 `teams`, `team_agents` (stable agent `name` matches `agent_runs.agent_name`), `preview_tokens` (SHA-256 of token, expiry), and `ai_tasks.team_id`. Now used: `project_files`, `teams`, `team_agents`, `preview_tokens`, and (read only, by the teams screen) `ai_tasks`, `agent_runs`.
+
+## Phase 3
+0003 `ai_cache`. 0004: `agent_runs.label`, `build_phases` (per-phase status, attempts, check results), `ai_tasks.request_text`.

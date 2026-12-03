@@ -1,7 +1,7 @@
 import type { Db } from "../adapters/db.ts";
 import { cacheGet, cacheKey, cachePut } from "./cache.ts";
 import { KeyPool, type PoolOptions } from "./keypool.ts";
-import { ProviderError, type Provider } from "./provider.ts";
+import { ProviderError, type Provider, type ThinkingLevel } from "./provider.ts";
 import type { KeyStore } from "./secrets.ts";
 
 export class AiError extends Error {
@@ -22,10 +22,10 @@ class Semaphore {
   }
 }
 
-export interface GenInput { userId: string; models: string[]; system: string; prompt: string; maxOutputTokens: number; noCache?: boolean }
-export interface GenOutput { text: string; model: string; cached: boolean; inputTokens: number; outputTokens: number; keyId: string | null }
+export interface GenInput { userId: string; models: string[]; system: string; prompt: string; maxOutputTokens: number; noCache?: boolean; thinking?: ThinkingLevel }
+export interface GenOutput { text: string; model: string; cached: boolean; inputTokens: number; outputTokens: number; thinkingTokens: number; keyId: string | null }
 
-export interface EngineDeps { db: Db; provider: Provider; keys: KeyStore; clock: () => Date; parallel?: number; pool?: PoolOptions }
+export interface EngineDeps { db: Db; provider: Provider; keys: KeyStore; clock: () => Date; parallel?: number; pool?: PoolOptions; serverRetryDelaysMs?: number[] }
 
 export function createEngine(d: EngineDeps) {
   const pool = new KeyPool(() => d.keys.list(), () => d.clock().getTime(), d.pool);
@@ -40,9 +40,9 @@ export function createEngine(d: EngineDeps) {
 
   /** Cache first, then rotate over usable keys. Rate-limited or invalid keys are skipped, other errors stop immediately. */
   async function generate(g: GenInput): Promise<GenOutput> {
-    const ck = cacheKey(g.userId, g.models[0], g.system, g.prompt);
+    const ck = cacheKey(g.userId, g.models[0], g.system + "|t=" + (g.thinking ?? ""), g.prompt);
     const hit = g.noCache ? null : await cacheGet(d.db, ck, d.clock());
-    if (hit) return { text: hit.response, model: g.models[0], cached: true, inputTokens: 0, outputTokens: 0, keyId: null };
+    if (hit) return { text: hit.response, model: g.models[0], cached: true, inputTokens: 0, outputTokens: 0, thinkingTokens: 0, keyId: null };
 
     let sawKey = false, wait: number | null = null;
     for (const model of g.models) {
@@ -52,15 +52,29 @@ export function createEngine(d: EngineDeps) {
         if (!key) break;
         sawKey = true; tried.add(key.id);
         try {
-          calls++;
-          const r = await sem.run(() => d.provider.generate(key.key, { model, system: g.system, prompt: g.prompt, maxOutputTokens: g.maxOutputTokens }));
+          let r;
+          const delays = d.serverRetryDelaysMs ?? [3000, 8000];
+          for (let attempt = 0; ; attempt++) {
+            try {
+              calls++;
+              r = await sem.run(() => d.provider.generate(key.key, { model, system: g.system, prompt: g.prompt, maxOutputTokens: g.maxOutputTokens, thinking: g.thinking }));
+              break;
+            } catch (err) {
+              // 5xx / network: bounded retry with a pause, same key (not key-specific); anything else is handled below
+              if (err instanceof ProviderError && (err.kind === "server" || err.kind === "network") && attempt < delays.length) {
+                await new Promise((res) => setTimeout(res, delays[attempt]));
+                continue;
+              }
+              throw err;
+            }
+          }
           pool.success(key.id, model);
-          await usage(g.userId, model, r.inputTokens, r.outputTokens, "ok");
+          await usage(g.userId, model, r.inputTokens, r.outputTokens + (r.thinkingTokens ?? 0), "ok");
           if (!g.noCache) {
-            await cachePut(d.db, cacheKey(g.userId, model, g.system, g.prompt), g.userId, model, r.text, r.inputTokens, r.outputTokens, d.clock());
+            await cachePut(d.db, cacheKey(g.userId, model, g.system + "|t=" + (g.thinking ?? ""), g.prompt), g.userId, model, r.text, r.inputTokens, r.outputTokens, d.clock());
             if (model !== g.models[0]) await cachePut(d.db, ck, g.userId, model, r.text, r.inputTokens, r.outputTokens, d.clock());
           }
-          return { text: r.text, model, cached: false, inputTokens: r.inputTokens, outputTokens: r.outputTokens, keyId: key.id };
+          return { text: r.text, model, cached: false, inputTokens: r.inputTokens, outputTokens: r.outputTokens, thinkingTokens: r.thinkingTokens ?? 0, keyId: key.id };
         } catch (e) {
           if (!(e instanceof ProviderError)) throw e;
           await usage(g.userId, model, 0, 0, e.kind).catch(() => {});

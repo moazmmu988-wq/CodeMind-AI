@@ -66,6 +66,8 @@ describe("real verification runner", () => {
     const r = parseFileBlocks(t);
     assert.deepEqual(r.files, [{ path: "a.js", content: "let x = 1;" }, { path: "b/c.html", content: "<p>hi</p>" }]);
     assert.deepEqual(r.deletes, ["old.js"]);
+    const raw = parseFileBlocks("### FILE: a.js\nlet x = 1;\nlet y = 2;\n\n### FILE: b.css\nbody{}\n```\nNOTE: hi");
+    assert.deepEqual(raw.files, [{ path: "a.js", content: "let x = 1;\nlet y = 2;" }, { path: "b.css", content: "body{}" }]); // unfenced output as returned by the real model
     assert.deepEqual(extractJson('```json\n{"a":1}\n```'), { a: 1 });
     assert.throws(() => extractJson("nope"));
   });

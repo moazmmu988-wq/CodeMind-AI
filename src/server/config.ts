@@ -17,6 +17,7 @@ export interface Config {
   secretsPath: string;
   geminiBaseUrl?: string;
   allowModelFallback: boolean;
+  serverRetryDelaysMs: number[];
   models: { lite: string; standard: string; pro: string };
 }
 
@@ -45,5 +46,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       pro: env.GEMINI_MODEL_PRO ?? env.GEMINI_MODEL_LITE ?? PINNED_MODEL,
     },
     allowModelFallback: env.GEMINI_ALLOW_FALLBACK === "true",
+    // Google answers 503 "high demand" now and then. Retry the same key a bounded number of times with a pause (never a tight loop).
+    serverRetryDelaysMs: (env.AI_SERVER_RETRY_MS ?? "3000,8000").split(",").map(Number).filter((n) => Number.isFinite(n) && n >= 0).slice(0, 3),
   };
 }

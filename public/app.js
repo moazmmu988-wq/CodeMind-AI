@@ -302,6 +302,7 @@ async function workspacePage(id) {
   // ---- AI team panel (Phase 3) ----
   const aiKind = h("select", { "aria-label": "نوع المهمة" },
     ...[["build", "ابني المشروع على مراحل (تشغيل وتحقق فعلي بعد كل مرحلة)"], ["review", "مراجعة (تحليل + أخطاء + أمان) بطلب واحد"], ["tests", "اكتب اختبارات"], ["fix", "اقتراح تعديلات"], ["full", "كامل: مراجعة ثم تعديلات واختبارات"]].map(([v, t]) => h("option", { value: v, text: t })));
+  const aiThink = h("select", { "aria-label": "مستوى التفكير" }, ...[["", "التفكير: تلقائي (عميق للبناء والتعديل، خفيف للباقي)"], ["minimal", "تفكير أدنى (أرخص)"], ["low", "تفكير خفيف"], ["medium", "تفكير متوسط"], ["high", "تفكير عميق (أقوى وأغلى في الكوتة)"]].map(([v, t]) => h("option", { value: v, text: t })));
   const aiText = h("textarea", { rows: "3", maxlength: "30000", placeholder: "الصق وصف المشروع كامل هنا (للبناء) أو اكتب طلب قصير (للمراجعة والاختبارات)", "aria-label": "طلبك للفريق" });
   const aiBtn = h("button", { text: "شغّل الفريق" });
   const aiStatus = h("div", { class: "small muted", role: "status" });
@@ -328,7 +329,7 @@ async function workspacePage(id) {
   aiBtn.addEventListener("click", async () => {
     aiBtn.disabled = true; aiOut.textContent = ""; aiStatus.classList.remove("errtext"); aiStatus.textContent = "بيبدأ...";
     try {
-      const r = await api("POST", `/api/projects/${id}/ai`, { kind: aiKind.value, request: aiText.value });
+      const r = await api("POST", `/api/projects/${id}/ai`, { kind: aiKind.value, request: aiText.value, ...(aiThink.value ? { thinking: aiThink.value } : {}) });
       pollTask(r.id);
     } catch (err) {
       aiStatus.textContent = err.message; aiBtn.disabled = false;
@@ -336,7 +337,7 @@ async function workspacePage(id) {
     }
   });
   const aiCard = h("section", { class: "card aipanel" }, h("h2", { text: "فريق الذكاء الاصطناعي" }),
-    h("div", { class: "row" }, aiKind),
+    h("div", { class: "row" }, aiKind, aiThink), h("div", { class: "small muted", text: "التفكير العميق بيحرق كوتة Gemini أسرع بكتير. لو الكوتة بتخلص، قلّله." }),
     aiText, h("div", { class: "row" }, aiBtn, aiStatus), aiPhases, aiOut);
 
   const root = h("div", { class: "ws", "data-tab": "code" },

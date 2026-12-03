@@ -9,3 +9,7 @@ Added: local-first Node server (zero runtime deps) + SQLite with migrations (all
 
 Deferred by product decision (not removed from the schema): email OTP verification, password reset email, Resend adapter, subscription/payment UI and billing (Pro is a manual value on `users.plan`).
 Deferred by phase plan: ZIP upload, AI providers, agents, memory, patches, GitHub, admin dashboard, Cloudflare deployment.
+
+## 0.3.0 - Phase 3: Gemini AI and phased build
+Added: Gemini adapter (pinned `gemini-3.5-flash-lite`), key store and rotating key pool, engine (cache, cooldown, 503 bounded retry, 3-parallel cap, usage incl. thinking tokens), task kinds review/tests/fix/full/build, thinking levels, Team Leader phased build with real verification (sandboxed runner), settings page, AI panel, per-phase labels on the teams screen; limits raised (project 100MB, 5000 files, ZIP 30MB); migrations 0003, 0004.
+Not done: model-based staged file selection for very large repos, Termux/Cloudflare tests.

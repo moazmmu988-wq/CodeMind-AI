@@ -13,8 +13,10 @@ export class ProviderError extends Error {
   }
 }
 
-export interface GenerateRequest { model: string; system?: string; prompt: string; maxOutputTokens: number }
-export interface GenerateResult { text: string; inputTokens: number; outputTokens: number }
+export const THINKING_LEVELS = ["minimal", "low", "medium", "high"] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+export interface GenerateRequest { model: string; system?: string; prompt: string; maxOutputTokens: number; thinking?: ThinkingLevel }
+export interface GenerateResult { text: string; inputTokens: number; outputTokens: number; thinkingTokens?: number }
 export interface Provider {
   readonly name: string;
   generate(apiKey: string, req: GenerateRequest): Promise<GenerateResult>;

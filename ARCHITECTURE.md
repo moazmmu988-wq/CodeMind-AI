@@ -28,3 +28,6 @@ This is a design intent only. Nothing has been run on Cloudflare.
 
 ## Modules from the spec
 Implemented now: Authentication, User management (minimal), Project management (create/list/delete), Usage and Quota Manager, Security and Audit (audit log, rate limit). Not implemented: Repository Processing, Code Analysis, AI Provider Manager, Orchestrator, Memory, Subscription Manager, Email Verification, Notification, Admin Dashboard, Analytics.
+
+## AI layer
+`src/server/ai/`: provider, gemini, secrets, keypool, engine, tiering, context, cache, tasks, build, runner, blocks. See AI.md.

@@ -26,6 +26,8 @@ export function geminiProvider(opts: GeminiOptions = {}): Provider {
         contents: [{ role: "user", parts: [{ text: req.prompt }] }],
         generationConfig: { maxOutputTokens: req.maxOutputTokens, temperature: 0.2 },
       };
+      // Verified live against gemini-3.5-flash-lite: generationConfig.thinkingConfig.thinkingLevel accepts minimal|low|medium|high.
+      if (req.thinking) (body.generationConfig as Record<string, unknown>).thinkingConfig = { thinkingLevel: req.thinking };
       if (req.system) body.systemInstruction = { parts: [{ text: req.system }] };
       let res: Response;
       try {
@@ -62,6 +64,7 @@ export function geminiProvider(opts: GeminiOptions = {}): Provider {
         text: out,
         inputTokens: Number(json?.usageMetadata?.promptTokenCount ?? 0),
         outputTokens: Number(json?.usageMetadata?.candidatesTokenCount ?? 0),
+        thinkingTokens: Number(json?.usageMetadata?.thoughtsTokenCount ?? 0),
       };
     },
   };

@@ -11,3 +11,6 @@
 | PUBLIC_DIR | ./public | static files |
 | PROJECTS_DIR | next to DB_PATH, `projects/` | where project files are stored |
 | SSE_INTERVAL_MS | 2000 | how often the teams stream checks for changes |
+
+## Phase 3 and others
+PROJECTS_DIR, SSE_INTERVAL_MS, SECRETS_PATH, GEMINI_MODEL_LITE/STANDARD/PRO, GEMINI_ALLOW_FALLBACK (default false), GEMINI_BASE_URL, AI_SERVER_RETRY_MS (default 3000,8000).

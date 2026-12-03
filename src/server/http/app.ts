@@ -28,7 +28,7 @@ export function createApp(deps: AppDeps) {
   const clock = deps.clock ?? (() => new Date());
   const store = deps.files ?? fsFileStore(config.projectsDir);
   const keys = deps.keys ?? fileKeyStore(config.secretsPath);
-  const engine = createEngine({ db, provider: deps.provider ?? geminiProvider({ baseUrl: config.geminiBaseUrl }), keys, clock });
+  const engine = createEngine({ db, provider: deps.provider ?? geminiProvider({ baseUrl: config.geminiBaseUrl }), keys, clock, serverRetryDelaysMs: config.serverRetryDelaysMs });
   const tasks = createTasks({ db, store, engine, models: config.models, clock, allowFallback: config.allowModelFallback });
   /** Key management is for the instance owner (first registered account). Keys are shared by the whole instance. */
   const requireOwner = async (userId: string) => {

@@ -5,6 +5,8 @@ import { isTextPath } from "../services/paths.ts";
 import { listTeams } from "../services/teams.ts";
 import { selectContext } from "./context.ts";
 import { AiError, type Engine } from "./engine.ts";
+import { THINKING_LEVELS, type ThinkingLevel } from "./provider.ts";
+import { DEFAULT_BUILD_THINKING, type BuildThinking } from "./build.ts";
 import { createBuilder } from "./build.ts";
 import { modelsFor, tierFor, type Models, type Step } from "./tiering.ts";
 
@@ -39,15 +41,15 @@ export function createTasks(d: TaskDeps) {
       [status, model ? "gemini" : null, model, JSON.stringify(meta), d.clock().toISOString(), id]);
   }
 
-  async function step(userId: string, taskId: string, agents: string[], kind: Step, deep: boolean, ctx: { text: string; chars: number }, request: string, extra = ""): Promise<string> {
+  async function step(userId: string, taskId: string, agents: string[], kind: Step, deep: boolean, ctx: { text: string; chars: number }, request: string, extra = "", thinking?: ThinkingLevel): Promise<string> {
     const runs = await Promise.all(agents.map((a) => beginRun(taskId, a)));
     try {
       const tier = tierFor(kind, { deep, contextChars: ctx.chars });
       const r = await d.engine.generate({
-        userId, models: modelsFor(tier, d.models, d.allowFallback), system: SYS[kind], maxOutputTokens: kind === "tests" ? 3000 : 4000,
+        userId, models: modelsFor(tier, d.models, d.allowFallback), system: SYS[kind], maxOutputTokens: thinking && thinking !== "minimal" ? 16_000 : 6000, thinking,
         prompt: `REQUEST:\n${request}\n\n${extra}PROJECT FILES:\n${ctx.text || "(no text files)"}`,
       });
-      const meta = { tier, cached: r.cached, inputTokens: r.inputTokens, outputTokens: r.outputTokens, batchedWith: agents.length > 1 ? agents : undefined };
+      const meta = { tier, thinking, thinkingTokens: r.thinkingTokens, cached: r.cached, inputTokens: r.inputTokens, outputTokens: r.outputTokens, batchedWith: agents.length > 1 ? agents : undefined };
       await Promise.all(runs.map((id) => endRun(id, "done", r.model, meta)));
       return r.text;
     } catch (e) {
@@ -59,7 +61,8 @@ export function createTasks(d: TaskDeps) {
     }
   }
 
-  async function execute(t: { id: string; userId: string; projectId: string; kind: Kind; request: string; deep: boolean }) {
+  async function execute(t: { id: string; userId: string; projectId: string; kind: Kind; request: string; deep: boolean; thinking?: ThinkingLevel }) {
+    const lv = (def: ThinkingLevel) => t.thinking ?? def; // review/tests: low, fix: high, unless the task says otherwise
     let status: "done" | "failed" = "done";
     const parts: string[] = [];
     try {
@@ -77,16 +80,16 @@ export function createTasks(d: TaskDeps) {
 
       let review = "";
       if (t.kind === "review" || t.kind === "full") {
-        review = await step(t.userId, t.id, ["Code Analyst", "Bug Hunter", "Security Reviewer"], "review", t.deep, ctx, t.request);
+        review = await step(t.userId, t.id, ["Code Analyst", "Bug Hunter", "Security Reviewer"], "review", t.deep, ctx, t.request, "", lv("low"));
         parts.push("# المراجعة\n" + review);
       }
-      if (t.kind === "tests") parts.push("# الاختبارات\n" + await step(t.userId, t.id, ["Test Engineer"], "tests", t.deep, ctx, t.request));
-      if (t.kind === "fix") parts.push("# التعديلات المقترحة\n" + await step(t.userId, t.id, ["Code Engineer"], "fix", t.deep, ctx, t.request));
+      if (t.kind === "tests") parts.push("# الاختبارات\n" + await step(t.userId, t.id, ["Test Engineer"], "tests", t.deep, ctx, t.request, "", lv("low")));
+      if (t.kind === "fix") parts.push("# التعديلات المقترحة\n" + await step(t.userId, t.id, ["Code Engineer"], "fix", t.deep, ctx, t.request, "", lv("high")));
       if (t.kind === "full") {
         const extra = `REVIEW FINDINGS (from earlier step):\n${review.slice(0, 6000)}\n\n`;
         const res = await Promise.allSettled([
-          step(t.userId, t.id, ["Code Engineer"], "fix", t.deep, ctx, t.request, extra),
-          step(t.userId, t.id, ["Test Engineer"], "tests", t.deep, ctx, t.request, extra),
+          step(t.userId, t.id, ["Code Engineer"], "fix", t.deep, ctx, t.request, extra, lv("high")),
+          step(t.userId, t.id, ["Test Engineer"], "tests", t.deep, ctx, t.request, extra, lv("low")),
         ]);
         for (const [i, r] of res.entries()) {
           const title = i === 0 ? "# التعديلات المقترحة" : "# الاختبارات";
@@ -112,6 +115,17 @@ export function createTasks(d: TaskDeps) {
     if (d.engine.pool.retryAfterSec("x") === null) throw new HttpError(409, "no_ai_keys", "مفيش مفتاح Gemini شغال. ضيف مفتاح من الإعدادات الأول");
     const running = await d.db.get<{ n: number }>("SELECT count(*) AS n FROM ai_tasks WHERE user_id = ? AND status = 'running'", [userId]);
     if ((running?.n ?? 0) >= MAX_RUNNING_PER_USER) throw new HttpError(409, "too_many_tasks", "فيه مهمتين شغالين، استنى لما واحدة تخلص");
+    const lvl = (v: unknown): ThinkingLevel | undefined => {
+      if (v === undefined || v === null || v === "") return undefined;
+      if (typeof v !== "string" || !(THINKING_LEVELS as readonly string[]).includes(v)) throw new HttpError(400, "invalid_thinking", `مستوى التفكير لازم يكون واحد من: ${THINKING_LEVELS.join(", ")}`);
+      return v as ThinkingLevel;
+    };
+    let thinkingAll: ThinkingLevel | undefined; let buildThinking: BuildThinking = { ...DEFAULT_BUILD_THINKING };
+    if (typeof body.thinking === "string") { thinkingAll = lvl(body.thinking); if (thinkingAll) buildThinking = { plan: thinkingAll, build: thinkingAll, fix: thinkingAll }; }
+    else if (body.thinking && typeof body.thinking === "object") {
+      const o = body.thinking as Record<string, unknown>;
+      buildThinking = { plan: lvl(o.plan) ?? "high", build: lvl(o.build) ?? "high", fix: lvl(o.fix) ?? "high" };
+    } else if (body.thinking !== undefined && body.thinking !== null) lvl(0);
     let teamId = typeof body.teamId === "string" ? body.teamId : null;
     const teams = await listTeams(d.db, userId, d.clock());
     if (teamId && !teams.some((t) => t.id === teamId)) throw new HttpError(404, "team_not_found", "الفريق مش موجود");
@@ -119,7 +133,7 @@ export function createTasks(d: TaskDeps) {
     const id = crypto.randomUUID();
     await d.db.run("INSERT INTO ai_tasks (id, user_id, project_id, team_id, status, task_type, input_summary, request_text, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
       [id, userId, projectId, teamId, "running", kind, request.slice(0, 120), kind === "build" ? request : null, d.clock().toISOString()]);
-    const p: Promise<void> = (kind === "build" ? builder.run({ id, userId, projectId, request }) : execute({ id, userId, projectId, kind: kind as Kind, request, deep: body.deep === true }))
+    const p: Promise<void> = (kind === "build" ? builder.run({ id, userId, projectId, request, thinking: buildThinking }) : execute({ id, userId, projectId, kind: kind as Kind, request, deep: body.deep === true, thinking: thinkingAll }))
       .catch((e) => console.error("task crashed:", e)).finally(() => inflight.delete(p));
     inflight.add(p);
     return { id, status: "running" };

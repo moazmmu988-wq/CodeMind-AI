@@ -28,7 +28,7 @@ export async function startApp(startIso = "2026-12-03T10:00:00.000Z", env: Recor
   await migrate(db);
   const state = { now: new Date(startIso) };
   const dir = mkdtempSync(join(tmpdir(), "cm-test-"));
-  const config = loadConfig({ PORT: "0", DB_PATH: ":memory:", REGISTER_LIMIT_PER_HOUR: "1000", PROJECTS_DIR: dir, SECRETS_PATH: join(dir, "secrets.json"), SSE_INTERVAL_MS: "100", ...env });
+  const config = loadConfig({ PORT: "0", DB_PATH: ":memory:", REGISTER_LIMIT_PER_HOUR: "1000", PROJECTS_DIR: dir, SECRETS_PATH: join(dir, "secrets.json"), AI_SERVER_RETRY_MS: "1,1", SSE_INTERVAL_MS: "100", ...env });
   const handler = createApp({ db, config, clock: () => state.now, provider, keys });
   const server = createServer(handler);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
