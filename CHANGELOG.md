@@ -17,6 +17,11 @@ Not done: model-based staged file selection for very large repos, Termux/Cloudfl
 ## 0.3.1 - build guards and adaptive phases
 Fixer sees the literal checks and may not weaken them; `expect`/`contains` kept only if language-neutral (digit or present in the request); anti-cheat heuristic (special-casing test inputs); no-op attempts fail; planner stops on a contradictory request; adaptive phase budget (4/8/12 by request size, last phase = integration), call cap scales (3 + 3 x phases, max 70).
 
+## 0.3.4 - settings on a phone: keys can be added, no desktop sidebar
+Fixed (blocker): the Gemini key field was disabled and the save button dead for any account that was not the first one registered, because key management was owner-only. Keys are instance-wide, so every signed-in account can now add, delete and probe them; the settings page confirms a save and tells you to run the probe. Saving with an empty field says so instead of doing nothing.
+Fixed: a phone got the desktop sidebar when the layout viewport was wide (desktop-site mode). The shell breakpoint moved from 760px to 900px, and app.js adds a `phone` class on a coarse-pointer or mobile-UA browser so `.side` is always hidden and the topbar always shows; the topbar wraps its nav in one row per line instead of scrolling sideways.
+Verified in Chrome at 360x800, 412x915, 980x800 (desktop-site) and 1440x900: sidebar hidden on the three phone cases, visible on desktop, field focusable and typable, save persists, probe returns a real result.
+
 ## 0.3.3 - tests required per stage, unchecked evidence
 Added: the builder must write its own `node:test` tests for every logic phase (a phase that adds logic without adding test cases fails with a `no-tests` check and is sent back once); a phase is `done` only when a test that imports the code ran and passed, otherwise it is stored and shown as `unchecked` (printed output or an http response alone is not evidence); own test-case counting understands an aliased `node:test` runner. Docs for the check guards and plan repair shipped in 0.3.2/1ea2067.
 

@@ -92,7 +92,7 @@ describe("key storage", () => {
     assert.equal(statSync(path).mode & 0o777, 0o600);
     assert.ok(readFileSync(path, "utf8").includes(KEY_B)); // stored, but...
   });
-  test("settings API never returns a key, only last 4; owner only; not logged to audit", async () => {
+  test("settings API never returns a key, only last 4; any signed-in account can manage keys; not logged to audit", async () => {
     const app = await startApp("2026-12-03T10:00:00.000Z", {}, new Fake());
     try {
       const { c } = await signup(app, "owner@example.com");
@@ -105,11 +105,15 @@ describe("key storage", () => {
       const audit = JSON.stringify(await app.db.all("SELECT * FROM audit_logs"));
       assert.ok(!audit.includes("FAKEKEY_"));
       assert.ok(readFileSync(join(app.dir, "secrets.json"), "utf8").includes(KEY_A));
+      // keys are instance-wide: a second account on the same install must be able to add one (this was the bug
+      // that locked the operator out of his own settings page when he signed up a second account)
       const { c: other } = await signup(app, "second@example.com");
-      assert.equal((await other.call("POST", "/api/settings/ai/keys", { key: KEY_B })).status, 403);
-      assert.equal((await other.call("DELETE", "/api/settings/ai/keys/" + add.json.keys[0].id)).status, 403);
-      assert.equal((await other.call("GET", "/api/settings/ai")).json.isOwner, false);
-      assert.equal((await c.call("DELETE", "/api/settings/ai/keys/" + add.json.keys[0].id)).json.keys.length, 0);
+      const add2 = await other.call("POST", "/api/settings/ai/keys", { key: KEY_B });
+      assert.equal(add2.status, 201);
+      assert.equal(add2.json.keys.length, 2);
+      assert.equal((await other.call("DELETE", "/api/settings/ai/keys/" + add.json.keys[0].id)).status, 200);
+      assert.equal((await other.call("GET", "/api/settings/ai")).json.keys.length, 1);
+      assert.equal((await c.call("DELETE", "/api/settings/ai/keys/" + add2.json.keys[1].id)).json.keys.length, 0);
       assert.equal((await c.call("POST", "/api/settings/ai/keys", { key: KEY_B }, { Origin: "http://evil.example" })).status, 403);
     } finally { await app.close(); }
   });

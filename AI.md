@@ -3,7 +3,7 @@
 Gemini only. One pinned model for every tier: `gemini-3.5-flash-lite` (Google lists it as Stable; no shutdown date on the deprecations page when checked, Dec 2026). No `-latest` alias, no preview build, no silent fallback. Fallback to another model happens only if `GEMINI_ALLOW_FALLBACK=true` and the pro model differs. If Google retires the model, the task fails with a message naming it.
 
 ## Keys
-Up to 4 keys in `data/secrets.json` (mode 600, gitignored). The UI shows the last 4 characters only. Pool: least-recently-used, 429 puts a key on cooldown (60s, doubling to 15 min, Retry-After honored, daily quota 1h), an auth error marks the key invalid. 503/network errors are retried on the same key at most twice with a pause (`AI_SERVER_RETRY_MS`, default `3000,8000`), then the task fails clearly. Max 3 parallel calls, max 2 running tasks per user.
+Up to 4 keys in `data/secrets.json` (mode 600, gitignored). Keys belong to the install, not to an account: any signed-in account can add, delete and probe them (there is no invitation flow, so every account is the same operator). The UI shows the last 4 characters only. Pool: least-recently-used, 429 puts a key on cooldown (60s, doubling to 15 min, Retry-After honored, daily quota 1h), an auth error marks the key invalid. 503/network errors are retried on the same key at most twice with a pause (`AI_SERVER_RETRY_MS`, default `3000,8000`), then the task fails clearly. Max 3 parallel calls, max 2 running tasks per user.
 
 ## Task kinds
 `review` (one batched call for 3 agents), `tests`, `fix`, `full`, `build`.

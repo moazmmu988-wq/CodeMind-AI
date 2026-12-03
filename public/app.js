@@ -1,6 +1,10 @@
 // CodeMind AI web client (Phase 1). Vanilla ES modules, no build step.
 // All user-controlled text is rendered with textContent (never innerHTML).
 const app = document.getElementById("app");
+// A phone must never get the desktop sidebar. Width alone is not enough: with "desktop site" on, the layout
+// viewport is ~980px wide and the width breakpoints cannot tell a phone from a desktop.
+const isPhone = matchMedia("(pointer:coarse)").matches || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+if (isPhone) document.documentElement.classList.add("phone");
 let me = null; // { user, quota }
 
 function h(tag, props = {}, ...kids) {
@@ -426,21 +430,27 @@ async function settingsPage() {
   let probeRes = {};
   function draw(s) {
     info.textContent = `الموديلات: خفيف ${s.models.lite} · عادي ${s.models.standard} · قوي ${s.models.pro} · حد أقصى ${s.maxKeys} مفاتيح و${s.parallelCap} Agents في نفس الوقت`;
-    addBtn.disabled = input.disabled = probeBtn.disabled = !s.isOwner;
-    if (!s.isOwner) showMsg(msg, "المفاتيح بيديرها صاحب الحساب الأول بس.", "ok");
+    addBtn.disabled = probeBtn.disabled = s.keys.length >= s.maxKeys;
+    input.disabled = false;
     list.replaceChildren(...(s.keys.length ? s.keys.map((k) => h("div", { class: "keyrow card" },
       h("div", {}, h("strong", { dir: "ltr", text: "••••" + k.last4 }), " ", h("span", { class: "badge", text: STATE[k.state] || k.state }),
         k.cooling.length ? h("div", { class: "small muted", text: "انتظار: " + k.cooling.map((c) => c.seconds + " ث").join("، ") }) : null,
         k.reason ? h("div", { class: "small errtext", text: k.reason }) : null,
         probeRes[k.id] ? h("div", { class: "small " + (probeRes[k.id].ok ? "" : "errtext"), text: "آخر اختبار: " + probeRes[k.id].message }) : null),
-      h("button", { class: "danger", text: "حذف", disabled: !s.isOwner, onclick: async () => {
+      h("button", { class: "danger", text: "حذف", onclick: async () => {
         if (!confirm("حذف المفتاح ده؟")) return;
         try { draw(await api("DELETE", "/api/settings/ai/keys/" + k.id)); } catch (e) { showMsg(msg, e.message); } } }))) :
       [h("div", { class: "empty", text: "مفيش مفاتيح لسه. الفريق مش هيشتغل من غير مفتاح." })]));
   }
   addBtn.addEventListener("click", async () => {
+    const key = input.value.trim();
+    if (!key) { showMsg(msg, "الصق مفتاح Gemini في الخانة الأول وبعدين اضغط حفظ."); input.focus(); return; }
     addBtn.disabled = true;
-    try { const s = await api("POST", "/api/settings/ai/keys", { key: input.value }); input.value = ""; msg.className = ""; draw(s); }
+    try {
+      const s = await api("POST", "/api/settings/ai/keys", { key });
+      input.value = ""; draw(s);
+      showMsg(msg, "المفتاح اتضاف. اضغط «اختبار كل المفاتيح» عشان تتأكد إنه شغال.", "ok");
+    }
     catch (e) { showMsg(msg, e.message); addBtn.disabled = false; }
   });
   probeBtn.addEventListener("click", async () => {

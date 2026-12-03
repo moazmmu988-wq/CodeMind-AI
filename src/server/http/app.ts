@@ -30,16 +30,15 @@ export function createApp(deps: AppDeps) {
   const keys = deps.keys ?? fileKeyStore(config.secretsPath);
   const engine = createEngine({ db, provider: deps.provider ?? geminiProvider({ baseUrl: config.geminiBaseUrl }), keys, clock, serverRetryDelaysMs: config.serverRetryDelaysMs });
   const tasks = createTasks({ db, store, engine, models: config.models, clock, allowFallback: config.allowModelFallback });
-  /** Key management is for the instance owner (first registered account). Keys are shared by the whole instance. */
-  const requireOwner = async (userId: string) => {
-    const o = await db.get<{ id: string }>("SELECT id FROM users ORDER BY created_at, rowid LIMIT 1");
-    if (o?.id !== userId) throw new HttpError(403, "owner_only", "إعدادات المفاتيح لصاحب الحساب الأول بس");
-  };
-  const aiSettings = async (userId: string) => {
-    const o = await db.get<{ id: string }>("SELECT id FROM users ORDER BY created_at, rowid LIMIT 1");
+  /**
+   * Keys are instance-wide and any signed-in account can manage them: this is a single-operator local install
+   * (no invitations, every account shares the same key pool and quota), so an owner-only rule only locked the
+   * operator out of his own machine when he signed up a second account.
+   */
+  const aiSettings = async () => {
     const st = engine.pool.status(Object.values(config.models));
     const stored = keys.list();
-    return { provider: "gemini", maxKeys: MAX_KEYS, parallelCap: 3, models: config.models, isOwner: o?.id === userId,
+    return { provider: "gemini", maxKeys: MAX_KEYS, parallelCap: 3, models: config.models,
       // Only the last 4 characters ever leave the server.
       keys: stored.map((k) => ({ ...(st.find((x) => x.id === k.id) ?? { id: k.id, state: "ok", reason: null, cooling: [] }), last4: last4(k.key), addedAt: k.addedAt })) };
   };
@@ -146,24 +145,21 @@ export function createApp(deps: AppDeps) {
       }
     }
 
-    if (method === "GET" && path === "/api/settings/ai") return send(res, 200, await aiSettings(user.id));
+    if (method === "GET" && path === "/api/settings/ai") return send(res, 200, await aiSettings());
     if (method === "POST" && path === "/api/settings/ai/keys") {
-      await requireOwner(user.id);
       const k = keys.add((await readJson(req)).key, now);
       await audit(db, now, user.id, "ai.key_add", { type: "ai_key", id: k.id }, {});
-      return send(res, 201, await aiSettings(user.id));
+      return send(res, 201, await aiSettings());
     }
     const km = /^\/api\/settings\/ai\/keys\/(k[0-9a-f]{6})$/.exec(path);
     if (km && method === "DELETE") {
-      await requireOwner(user.id);
       if (!keys.remove(km[1])) throw new HttpError(404, "not_found", "المفتاح مش موجود");
       await audit(db, now, user.id, "ai.key_remove", { type: "ai_key", id: km[1] }, {});
-      return send(res, 200, await aiSettings(user.id));
+      return send(res, 200, await aiSettings());
     }
     if (method === "POST" && path === "/api/settings/ai/probe") {
-      await requireOwner(user.id);
       const results = await engine.probe(config.models.lite);
-      return send(res, 200, { model: config.models.lite, results, settings: await aiSettings(user.id) });
+      return send(res, 200, { model: config.models.lite, results, settings: await aiSettings() });
     }
     const am = /^\/api\/projects\/([0-9a-f-]{36})\/ai$/.exec(path);
     if (am) {

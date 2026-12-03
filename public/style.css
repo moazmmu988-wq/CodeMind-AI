@@ -31,7 +31,11 @@ button.danger{background:transparent;border:1px solid #7f2a2a;color:var(--bad)}
 .side nav a.active,.side nav a:hover{background:var(--panel2);color:var(--text)}
 .side .grow{flex:1}
 .main{padding:1.25rem;max-width:960px;width:100%}
-.topbar{display:none}
+.topbar{display:none;gap:.5rem;align-items:center;justify-content:space-between;padding:.7rem 1rem;background:#0a0f22;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+.topbar nav{display:flex;gap:.4rem;flex-basis:100%;order:3;flex-wrap:wrap}
+.topbar nav a{padding:.4rem .7rem;border-radius:9px;color:var(--muted);border:1px solid transparent;white-space:nowrap}
+.topbar .grad{font-size:1rem}
+.topbar nav a.active{background:var(--panel2);color:var(--text)}
 .grid{display:grid;gap:1rem}
 .stats{grid-template-columns:repeat(3,1fr);gap:.5rem}
 .stat .n{font-size:1.9rem;font-weight:800}
@@ -47,15 +51,17 @@ button.danger{background:transparent;border:1px solid #7f2a2a;color:var(--bad)}
 .empty{text-align:center;padding:1.5rem;color:var(--muted)}
 .spin{display:inline-block;width:1rem;height:1rem;border:2px solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:s .8s linear infinite;vertical-align:-3px}
 @keyframes s{to{transform:rotate(360deg)}}
-@media (max-width:760px){
+@media (max-width:900px){
   .layout{grid-template-columns:1fr}
   .side{display:none}
-  .topbar{display:flex;gap:.5rem;align-items:center;justify-content:space-between;padding:.7rem 1rem;background:#0a0f22;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;flex-wrap:wrap}
-  .topbar nav{display:flex;gap:.4rem}
-  .topbar nav a{padding:.4rem .7rem;border-radius:9px;color:var(--muted);border:1px solid transparent}
-  .topbar nav a.active{background:var(--panel2);color:var(--text)}
+  .topbar{display:flex}
   .main{padding:1rem}
 }
+/* A phone never gets the desktop sidebar, even in "desktop site" mode where the layout viewport is ~980px. */
+.phone .layout{grid-template-columns:1fr}
+.phone .side{display:none!important}
+.phone .topbar{display:flex}
+.phone .main{padding:1rem}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
 
 .main.wide{max-width:none}
