@@ -231,3 +231,23 @@ describe("fixer honesty guards", () => {
     } finally { await app.close(); }
   });
 });
+
+describe("adaptive decomposition", () => {
+  test("phase budget grows with request size; call cap scales and is bounded", async () => {
+    const { phaseBudget, callCapFor } = await import("../src/server/ai/build.ts");
+    assert.equal(phaseBudget(300), 4); assert.equal(phaseBudget(3000), 8); assert.equal(phaseBudget(20000), 12);
+    assert.equal(callCapFor(3), 12); assert.equal(callCapFor(12), 39); assert.ok(callCapFor(100) <= 70);
+  });
+  test("planner asks for integration last and receives the size budget; a conflict in the request stops before building", async () => {
+    const seen: string[] = [];
+    const prov = new Scripted((req) => { seen.push(req.system!); return JSON.stringify({ conflict: "add(2,2) لازم يساوي 4 و5 في نفس الوقت" }); });
+    const { app, c, pid } = await buildSetup(prov);
+    try {
+      const r = await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: "ابني" }); await app.ai.tasks.idle();
+      const t = (await c.call("GET", "/api/ai/tasks/" + r.json.id)).json;
+      assert.equal(t.task.status, "failed"); assert.match(t.task.result, /تناقض/);
+      assert.equal(prov.calls.length, 1);
+      assert.match(seen[0], /at most 4/); assert.match(seen[0], /LAST phase must be an integration/);
+    } finally { await app.close(); }
+  });
+});

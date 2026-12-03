@@ -12,9 +12,9 @@ Up to 4 keys in `data/secrets.json` (mode 600, gitignored). The UI shows the las
 `thinking`: `minimal|low|medium|high` (Gemini 3 maximum is high), as a string or `{plan,build,fix}`. Defaults: plan/build/fix = high, review/tests = low. High burns more of the free quota; thought tokens are counted in `ai_usage`.
 
 ## Build (the Team Leader loop)
-1. Team Leader plans 2-6 phases (JSON, one retry if invalid).
+1. Team Leader plans up to 12 phases (JSON, one retry if invalid).
 2. Per phase, up to 3 attempts: Code Engineer writes files, then a real verification runs. On failure the real failure text goes back to the fixer.
-3. Earlier phases' checks are re-run each time (regression). A failed phase stops the build; later phases are marked skipped. Max 40 model calls per build.
+3. Earlier phases' checks are re-run each time (regression). A failed phase stops the build; later phases are marked skipped. Phases: at most 4/8/12 by request size (last = integration). Call cap = 3 + 3 x phases (max 70).
 4. Progress per phase is stored in `build_phases` and shown on the teams screen.
 
 ## Real verification (runner)

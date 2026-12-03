@@ -13,3 +13,6 @@ Deferred by phase plan: ZIP upload, AI providers, agents, memory, patches, GitHu
 ## 0.3.0 - Phase 3: Gemini AI and phased build
 Added: Gemini adapter (pinned `gemini-3.5-flash-lite`), key store and rotating key pool, engine (cache, cooldown, 503 bounded retry, 3-parallel cap, usage incl. thinking tokens), task kinds review/tests/fix/full/build, thinking levels, Team Leader phased build with real verification (sandboxed runner), settings page, AI panel, per-phase labels on the teams screen; limits raised (project 100MB, 5000 files, ZIP 30MB); migrations 0003, 0004.
 Not done: model-based staged file selection for very large repos, Termux/Cloudflare tests.
+
+## 0.3.1 - build guards and adaptive phases
+Fixer sees the literal checks and may not weaken them; `expect`/`contains` kept only if language-neutral (digit or present in the request); anti-cheat heuristic (special-casing test inputs); no-op attempts fail; planner stops on a contradictory request; adaptive phase budget (4/8/12 by request size, last phase = integration), call cap scales (3 + 3 x phases, max 70).
