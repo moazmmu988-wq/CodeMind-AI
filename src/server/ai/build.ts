@@ -52,7 +52,7 @@ const planSystem = (max: number) => `You are the Team Leader of a coding team. B
   'verify is optional extra checks that will be executed for real (JS syntax and HTML local links are always checked): {"type":"run","file":"x.js","expect":"text it prints"} | {"type":"tests","files":["a.test.js"]} (node:test) | {"type":"http","entry":"server.js","path":"/","status":200,"contains":"text"}. Only add checks the phase can really satisfy. "expect"/"contains" must be language-neutral (numbers or tokens taken verbatim from the request); never an invented English label, because the code may print Arabic text.';
 const CHECK_SYSTEM = "You are the independent verifier of a coding team. You do NOT write the application. Write ONE node:test file that checks the behaviour of ONE build phase against the USER'S OWN REQUEST. " +
   "Use only Node built-ins (require('node:test'), require('node:assert')). Import the code only through the phase's INTERFACE (exact file names and exports). " +
-  "Take expected values from the request itself: its rules, numbers and examples (limits, prices, formulas, status codes, field names). Never derive expected values by reading the implementation, never use values that are not implied by the request. " +
+  "Take expected values from the request itself: its rules, numbers and examples (limits, prices, formulas, status codes, field names). Never derive expected values by reading the implementation, never use values that are not implied by the request. Never read project files with fs and match their text, never check that files exist, never assert on UI wording or labels (the page language is the builder's choice). Test behaviour only: call the exported functions and compare results. " +
   "Write 3 to 8 focused test cases including at least one boundary or error case. For HTTP interfaces, start the server file as a child-free module only if it exports a handler; otherwise test pure logic modules and skip HTTP (HTTP is checked separately). If nothing in this phase can be tested without a browser, output nothing. " +
   "Output only: a line '### FILE: checks/NN.check.js' (use the NN given) followed by the FULL file in a fenced code block.";
 const BUILD_SYSTEM = "You are the Code Engineer of a coding team. Implement ONLY the current phase on top of the existing files. " + RULES +
@@ -133,7 +133,7 @@ export function createBuilder(d: BuilderDeps) {
           const text = await call("Test Engineer", `مرحلة ${i + 1}/${phases.length}: بيكتب فحوص سلوك من طلبك`, CHECK_SYSTEM,
             `USER REQUEST:\n${t.request.slice(0, 12_000)}\n\nPHASE ${i + 1}/${phases.length}: ${p.title}\nGOAL: ${p.goal}\nINTERFACE:\n${p.iface || "(not specified: use the file names mentioned in the request)"}\nUse the file name checks/${nn}.check.js`, 8_000, think.plan);
           const blk = parseFileBlocks(text).files.find((b) => /^checks\/[\w.-]+\.check\.js$/.test(b.path));
-          if (blk && /node:test/.test(blk.content)) { p.checkFile = { path: blk.path, content: blk.content }; p.verify.push({ type: "tests", files: [blk.path] }); }
+          if (blk && /node:test/.test(blk.content) && /require\(\s*['"]\.\.\//.test(blk.content) && !/readFileSync|existsSync|process\.cwd\(\)/.test(blk.content)) { p.checkFile = { path: blk.path, content: blk.content }; p.verify.push({ type: "tests", files: [blk.path] }); }
           else noCheck.push(p.title);
         } catch (e) { if (e instanceof AiError && e.code === "call_cap") throw e; noCheck.push(p.title); }
       }

@@ -38,7 +38,7 @@ export function sanitizeSpecs(raw: unknown, request = ""): CheckSpec[] {
     const o = r as Record<string, unknown>;
     if (o.type === "run" && okPath(o.file) && /\.(m?js)$/.test(o.file))
       out.push({ type: "run", file: o.file, expect: keepText(o.expect, request) });
-    else if (o.type === "tests") out.push({ type: "tests", files: Array.isArray(o.files) ? o.files.filter(okPath).slice(0, 10) as string[] : undefined });
+    else if (o.type === "tests") out.push({ type: "tests", files: Array.isArray(o.files) ? o.files.filter(okPath).filter((f) => /(\.(test|spec)\.[cm]?js|^checks\/[\w.-]+\.check\.js)$/.test(f)).slice(0, 10) as string[] : undefined }); // only real test files: a planner listing app.js would run browser code as a test
     else if (o.type === "http" && okPath(o.entry) && /\.(m?js)$/.test(o.entry))
       out.push({ type: "http", entry: o.entry, path: typeof o.path === "string" && /^\/[\w./-]*$/.test(o.path) ? o.path : "/",
         status: Number.isInteger(o.status) ? Number(o.status) : 200, contains: keepText(o.contains, request) });

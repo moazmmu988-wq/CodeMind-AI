@@ -207,6 +207,8 @@ describe("fixer honesty guards", () => {
   test("expect text must be language-neutral: an invented English label is dropped, digits and request words are kept", () => {
     const s = sanitizeSpecs([{ type: "run", file: "a.js", expect: "Sum" }, { type: "run", file: "b.js", expect: "Total: 15" }, { type: "run", file: "c.js", expect: "hello" }], "print hello");
     assert.deepEqual(s.map((x: any) => x.expect), [undefined, "Total: 15", "hello"]);
+    const t = sanitizeSpecs([{ type: "tests", files: ["app.js", "a.test.js", "checks/01.check.js"] }]);
+    assert.deepEqual((t[0] as any).files, ["a.test.js", "checks/01.check.js"]);
   });
   test("a no-op attempt (identical files) fails even if nothing else is wrong", async () => {
     const same = block("a.js", "console.log(1)");
