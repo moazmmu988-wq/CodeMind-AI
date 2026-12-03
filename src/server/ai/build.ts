@@ -86,7 +86,7 @@ export function createBuilder(d: BuilderDeps) {
 
   async function run(t: { id: string; userId: string; projectId: string; request: string; thinking?: BuildThinking }): Promise<void> {
     const think = t.thinking ?? DEFAULT_BUILD_THINKING;
-    let calls = 0; let cap = 4;
+    let calls = 0; let cap = 6;
     const budget = phaseBudget(t.request.length);
     const report: string[] = [];
     const setResult = (status: string) => d.db.run("UPDATE ai_tasks SET status=?, result_summary=?, completed_at=? WHERE id=?",
@@ -108,7 +108,7 @@ export function createBuilder(d: BuilderDeps) {
       let phases: { title: string; goal: string; verify: CheckSpec[]; iface: string; checkFile?: { path: string; content: string } }[] = [];
       let fallbackPhases: typeof phases = [];
       let hint = "";
-      for (let tryNo = 0; tryNo < 2 && phases.length === 0; tryNo++) {
+      for (let tryNo = 0; tryNo < 3 && phases.length === 0; tryNo++) {
         const text = await call("Team Leader", "بيقسّم المشروع لمراحل", planSystem(budget),
           `PROJECT REQUEST:\n${t.request}\n\nEXISTING FILES:\n${existing.length ? pathList(existing) : "(empty project)"}\n${hint}`, 12_000, think.plan);
         try {
@@ -117,14 +117,14 @@ export function createBuilder(d: BuilderDeps) {
           const arr = Array.isArray(j?.phases) ? j.phases : [];
           phases = arr.slice(0, budget).filter((p: any) => typeof p?.title === "string" && typeof p?.goal === "string")
             .map((p: any) => ({ title: p.title.slice(0, 80), goal: p.goal.slice(0, 600), verify: sanitizeSpecs(p.verify, t.request), iface: typeof p.interface === "string" ? p.interface.slice(0, 1200) : "" }));
-          if (phases.length < minPhases(t.request.length) && tryNo === 0) { fallbackPhases = phases; phases = []; hint = `\nYour split is too coarse for a request this long. Return at least ${minPhases(t.request.length)} smaller phases (each touching at most 4 files).`; }
-          if (phases.length === 0) hint = "\nYour previous answer had no valid phases. Return the JSON object exactly as specified.";
-        } catch (e) { if (e instanceof AiError) throw e; hint = `\nYour previous answer was not valid JSON (${(e as Error).message}). Return ONLY the JSON object.`; }
+          if (phases.length < minPhases(t.request.length) && tryNo < 2) { fallbackPhases = phases; phases = []; hint = `\nYour split is too coarse for a request this long. Return at least ${minPhases(t.request.length)} smaller phases (each touching at most 4 files).`; }
+          if (phases.length === 0) hint = `\nYour previous answer had no valid phases (each needs a string title and goal). Previous answer started with: ${JSON.stringify(text.slice(0, 400))}\nRe-answer with ONLY the JSON object: {"phases":[{"title":"...","goal":"...","interface":"...","verify":[]}]}`;
+        } catch (e) { if (e instanceof AiError) throw e; hint = `\nYour previous answer was not valid JSON (parse error: ${(e as Error).message}). It started with: ${JSON.stringify(text.slice(0, 400))}\nRe-answer with ONLY one valid JSON object of this shape, no prose, no code fences: {"phases":[{"title":"...","goal":"...","interface":"...","verify":[]}]}`; }
       }
       if (phases.length === 0 && fallbackPhases.length) phases = fallbackPhases; // the model kept the coarse split twice: use it and say so
       const coarse = phases.length > 0 && phases.length < minPhases(t.request.length);
       cap = callCapFor(phases.length) + 3;
-      if (phases.length === 0) throw new AiError("bad_plan", "الـ Team Leader معرفش يطلّع خطة مراحل صالحة (الموديل الخفيف رجّع رد مش JSON مرتين). جرب وصف أوضح أو قسّم الطلب بنفسك");
+      if (phases.length === 0) throw new AiError("bad_plan", "الـ Team Leader معرفش يطلّع خطة مراحل صالحة (الموديل الخفيف رجّع رد مش JSON 3 مرات). جرب وصف أوضح أو قسّم الطلب بنفسك");
       // ---- 1b. Independent behaviour checks per phase, written from the USER'S request (not from the builder's code)
       const noCheck: string[] = [];
       for (const [i, p] of phases.entries()) {

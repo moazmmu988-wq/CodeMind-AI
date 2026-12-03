@@ -296,3 +296,24 @@ describe("independent checks, protected files, big-project selection", () => {
     assert.equal(ownTestCases([F("x.test.js", "test('a',()=>{}); it('b',()=>{})"), F("checks/01.check.js", "test('c',()=>{})")]), 2);
   });
 });
+
+describe("plan repair", () => {
+  test("malformed plan JSON is re-asked with the parse error and the schema (up to 3 tries) before the build fails", async () => {
+    let n = 0;
+    const prov = new Scripted((req) => {
+      if (req.system!.includes("Team Leader")) {
+        n++;
+        if (n === 1) return "هنا الخطة: {phases: [oops";
+        if (n === 2) { assert.match(req.prompt, /parse error/); assert.match(req.prompt, /"phases"/); return "برضه مش JSON"; }
+        return JSON.stringify({ phases: [{ title: "a", goal: "b", verify: [] }, { title: "c", goal: "d", verify: [] }] });
+      }
+      return block("x" + Math.random().toString(36).slice(2, 6) + ".js", "module.exports=1;");
+    });
+    const { app, c, pid } = await buildSetup(prov);
+    try {
+      const r = await c.call("POST", `/api/projects/${pid}/ai`, { kind: "build", request: "ابني" }); await app.ai.tasks.idle();
+      const t = (await c.call("GET", "/api/ai/tasks/" + r.json.id)).json;
+      assert.equal(t.phases.length, 2); assert.equal(n, 3);
+    } finally { await app.close(); }
+  });
+});
